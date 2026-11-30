@@ -151,8 +151,8 @@ func (l Lock) Validate() error {
 	return nil
 }
 
-// validate checks a dotgit: a repository with a tag, a branch and a full
-// commit SHA.
+// validate checks a dotgit: a repository with a tag, a branch, and either a
+// full commit SHA or no commit (and then no hold).
 func (d Dotgit) validate() error {
 	if d.Repository == "" {
 		return errors.New("repository is empty")

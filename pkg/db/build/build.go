@@ -131,8 +131,9 @@ func WithDebug(debug bool) Option {
 // an error leaves no half-built db behind. A lock to write (WithWriteLock) is
 // written to a scratch file next to its path before that rename and renamed
 // over its path after it; only a failure of that last rename, or of writing
-// the lock to stdout ("-"), returns an error with the db in place. A process killed by a signal skips that cleanup and
-// may leave the work directory and the scratch files behind.
+// the lock to stdout ("-"), returns an error with the db in place. A process
+// killed by a signal skips that cleanup and may leave the work directory and
+// the scratch files behind.
 func Build(lockPath string, opts ...Option) error {
 	options := &options{
 		dbtype:      "boltdb",
@@ -282,7 +283,7 @@ func Build(lockPath string, opts ...Option) error {
 			return errors.Errorf("%s: unexpected type. expected: %q, actual: %q", s.Name, []SourceType{SourceTypeDotgit}, s.Type)
 		}
 
-		slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(ids[i])))
+		slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(ids[i])), slog.String("commit", built.Sources[i].Dotgit.Commit))
 		start := time.Now()
 		if err := dbAdd.Add(root, dbAdd.WithDBType(options.dbtype), dbAdd.WithDBPath(target), dbAdd.WithStorageOptions(options.storageopts), dbAdd.WithDebug(options.debug)); err != nil {
 			return errors.Wrapf(err, "add %s", s.Name)
