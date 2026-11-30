@@ -39,8 +39,8 @@ func TestVerify(t *testing.T) {
 				}`,
 			},
 			lock: Lock{Sources: []Source{
-				{Name: "alpha", Commit: "1111111111111111111111111111111111111111"},
-				{Name: "beta", Commit: "2222222222222222222222222222222222222222"},
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "beta", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "2222222222222222222222222222222222222222"}},
 			}},
 			ids: []sourceTypes.SourceID{"alpha", "beta"},
 		},
@@ -53,7 +53,7 @@ func TestVerify(t *testing.T) {
 				}`,
 			},
 			lock: Lock{Sources: []Source{
-				{Name: "alpha", Commit: "1111111111111111111111111111111111111111"},
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha"},
 			wantErr: `alpha: datasource "alpha" has commit "2222222222222222222222222222222222222222", lock has "1111111111111111111111111111111111111111"`,
@@ -66,7 +66,7 @@ func TestVerify(t *testing.T) {
 				}`,
 			},
 			lock: Lock{Sources: []Source{
-				{Name: "alpha", Commit: "1111111111111111111111111111111111111111"},
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha"},
 			wantErr: `alpha: datasource "alpha" has commit "", lock has "1111111111111111111111111111111111111111"`,
@@ -80,8 +80,8 @@ func TestVerify(t *testing.T) {
 				}`,
 			},
 			lock: Lock{Sources: []Source{
-				{Name: "alpha", Commit: "1111111111111111111111111111111111111111"},
-				{Name: "beta", Commit: "2222222222222222222222222222222222222222"},
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "beta", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "2222222222222222222222222222222222222222"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha", "beta"},
 			wantErr: `beta: datasource "beta" is not in the db`,
@@ -99,7 +99,7 @@ func TestVerify(t *testing.T) {
 				}`,
 			},
 			lock: Lock{Sources: []Source{
-				{Name: "alpha", Commit: "1111111111111111111111111111111111111111"},
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha"},
 			wantErr: "db has 2 datasources, lock has 1",
@@ -113,8 +113,8 @@ func TestVerify(t *testing.T) {
 				}`,
 			},
 			lock: Lock{Sources: []Source{
-				{Name: "alpha", Commit: "1111111111111111111111111111111111111111"},
-				{Name: "delta", Commit: "1111111111111111111111111111111111111111"},
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "delta", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha", "alpha"},
 			wantErr: `alpha and delta both have datasource id "alpha"`,

@@ -29,29 +29,33 @@ func NewCmd() *cobra.Command {
 		Use:   "build <lock file>",
 		Short: "build vuls db from a lock file",
 		Long: heredoc.Doc(`
-		Build a vuls db from a lock file ("-" reads stdin): the extracted
-		dotgit of every data source, pinned to one commit each.
+		Build a vuls db from a lock file ("-" reads stdin): every data source
+		of the db, each with a type that names where its data comes from.
 
 		  {"sources": [
 		     {"name": "alma-errata",
-		      "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata",
-		      "branch": "nightly",
-		      "commit": "<40 hex>"},
+		      "type": "dotgit",
+		      "dotgit": {
+		        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata",
+		        "branch": "nightly",
+		        "commit": "<40 hex>"}},
 		     {"name": "ubuntu-cve-tracker",
-		      "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker",
-		      "branch": "main",
-		      "commit": "<40 hex>"}
+		      "type": "dotgit",
+		      "dotgit": {
+		        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker",
+		        "branch": "main",
+		        "commit": "<40 hex>"}}
 		   ]}
 
-		Each source names the extracted branch its commit must belong to, so
-		one db can take a source from main and the others from nightly.
+		The only type is "dotgit": the extracted dotgit in "dotgit", pinned to
+		one commit of its branch. Each source names its own branch, so one db
+		can take a source from main and the others from nightly. A dotgit may
+		also carry "hold": true. It tells whatever maintains the lock not to
+		move that commit; the build does not read it.
 
-		A source may also carry "hold": true. It tells whatever maintains the
-		lock not to move that row; the build does not read it.
-
-		Sources are built one at a time, in lock order: each is pulled from
-		its repository with the tree of its commit written out (the commit
-		must belong to the source's branch), stamped into datasource.json,
+		Sources are built one at a time, in lock order: each dotgit is pulled
+		from its repository with the tree of its commit written out (the
+		commit must belong to its branch), stamped into datasource.json,
 		added, and removed before the next one, so one dotgit and one tree
 		are on disk at a time. The db is written to a scratch file and
 		renamed to --dbpath only after every source has been added and

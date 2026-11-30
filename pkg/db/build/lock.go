@@ -10,10 +10,10 @@ import (
 	"oras.land/oras-go/v2/registry/remote"
 )
 
-// Lock is the recipe a vuls db is built from: the extracted dotgit of every
-// data source in the db, each pinned to one commit. The sources are added in
-// the order listed, which the db reflects: a vulnerability root lists its
-// sources in the order they were added.
+// Lock is the recipe a vuls db is built from: every data source in the db and
+// where its data comes from, such as an extracted dotgit pinned to one commit.
+// The sources are added in the order listed, which the db reflects: a
+// vulnerability root lists its sources in the order they were added.
 //
 // A lock names data only. Which vuls binary builds it and where the result is
 // published are the caller's concern.
@@ -22,23 +22,43 @@ type Lock struct {
 	Sources []Source `json:"sources"`
 }
 
-// Source is one data source of a Lock.
+// SourceType is the kind of a Source: it names the object of the Source the
+// build reads.
+type SourceType string
+
+const (
+	// SourceTypeDotgit is a source whose data is an extracted dotgit in an
+	// OCI registry, read from Source.Dotgit.
+	SourceTypeDotgit SourceType = "dotgit"
+)
+
+// Source is one data source of a Lock. Type names the object the build reads
+// for it.
 type Source struct {
 	// Name identifies the source's row in the lock (e.g. "alma-errata").
 	Name string `json:"name"`
-	// Repository is the OCI reference, with a tag, the source's extracted
-	// dotgit is pulled from (e.g.
-	// "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata").
+	// Type is the kind of the source, and names its object (e.g. "dotgit"
+	// for Dotgit).
+	Type SourceType `json:"type"`
+	// Dotgit is where a source of type "dotgit" comes from.
+	Dotgit *Dotgit `json:"dotgit,omitzero"`
+}
+
+// Dotgit is a source's extracted dotgit: pulled from an OCI registry and
+// checked out at one commit of one branch.
+type Dotgit struct {
+	// Repository is the OCI reference, with a tag, the dotgit is pulled from
+	// (e.g. "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata").
 	Repository string `json:"repository"`
 	// Branch is the extracted branch the commit must belong to (e.g. "main"
 	// or "nightly"). A commit that is not an ancestor of the branch is
 	// refused. Each source names its own, so one db can take a source from
 	// main and the others from nightly.
 	Branch string `json:"branch"`
-	// Commit is the full 40-hex SHA the source is checked out at.
+	// Commit is the full 40-hex SHA the dotgit is checked out at.
 	Commit string `json:"commit"`
-	// Hold tells whatever maintains the lock not to move this row: someone
-	// put the source at this commit on purpose. The build does not read it,
+	// Hold tells whatever maintains the lock not to move this commit:
+	// someone put the source at it on purpose. The build does not read it,
 	// and a held source is built at its commit like any other. It is part of
 	// the format so that a lock carrying it is not refused for an unknown
 	// member.
@@ -87,8 +107,8 @@ func ReadLock(r io.Reader) (Lock, error) {
 }
 
 // Validate checks that the lock can be built from: at least one source, each
-// with a unique name, a unique repository with a tag, a branch and a full
-// commit SHA.
+// with a unique name and a known type, and the object that type names. For a
+// dotgit: a unique repository with a tag, a branch and a full commit SHA.
 func (l Lock) Validate() error {
 	if len(l.Sources) == 0 {
 		return errors.New("sources is empty")
@@ -104,43 +124,62 @@ func (l Lock) Validate() error {
 		}
 		names[s.Name] = struct{}{}
 
-		if s.Repository == "" {
-			return errors.Errorf("sources[%d] (%s): repository is empty", i, s.Name)
+		switch s.Type {
+		case SourceTypeDotgit:
+			if s.Dotgit == nil {
+				return errors.Errorf("sources[%d] (%s): type %q without a %q object", i, s.Name, s.Type, "dotgit")
+			}
+			if err := s.Dotgit.validate(); err != nil {
+				return errors.Wrapf(err, "sources[%d] (%s): dotgit", i, s.Name)
+			}
+			if _, ok := repositories[s.Dotgit.Repository]; ok {
+				return errors.Errorf("sources[%d] (%s): dotgit: duplicate repository %q", i, s.Name, s.Dotgit.Repository)
+			}
+			repositories[s.Dotgit.Repository] = struct{}{}
+		case "":
+			return errors.Errorf("sources[%d] (%s): type is empty", i, s.Name)
+		default:
+			return errors.Errorf("sources[%d] (%s): unexpected type. expected: %q, actual: %q", i, s.Name, []SourceType{SourceTypeDotgit}, s.Type)
 		}
-		// The reference must parse as the OCI client that pulls it parses
-		// it (lowercase repository path, valid host), so that a bad
-		// reference fails when the lock is read, not partway through a
-		// build.
-		ref, err := remote.NewRepository(s.Repository)
-		if err != nil {
-			return errors.Wrapf(err, "sources[%d] (%s): invalid OCI reference %q", i, s.Name, s.Repository)
-		}
-		// A tag, not a digest: the commit pins the content, and the pull
-		// lays the dotgit out under <host>/<repository>/<tag>.
-		if err := ref.Reference.ValidateReferenceAsTag(); err != nil {
-			return errors.Errorf("sources[%d] (%s): unexpected repository. expected: %q, actual: %q", i, s.Name, "<host>/<repository>:<tag>", s.Repository)
-		}
-		// The host becomes a directory under the work directory, and the
-		// pull removes that directory before it fetches anything: "." or
-		// ".." would point it outside the work directory.
-		if ref.Reference.Registry == "." || ref.Reference.Registry == ".." {
-			return errors.Errorf("sources[%d] (%s): unexpected repository host. expected: %q, actual: %q", i, s.Name, "<host> (not . or ..)", ref.Reference.Registry)
-		}
-		if _, ok := repositories[s.Repository]; ok {
-			return errors.Errorf("sources[%d] (%s): duplicate repository %q", i, s.Name, s.Repository)
-		}
-		repositories[s.Repository] = struct{}{}
+	}
 
-		if s.Branch == "" {
-			return errors.Errorf("sources[%d] (%s): branch is empty", i, s.Name)
-		}
-		if !validBranchName(s.Branch) {
-			return errors.Errorf("sources[%d] (%s): unexpected branch. expected: %q, actual: %q", i, s.Name, "<branch name> (git check-ref-format --branch)", s.Branch)
-		}
+	return nil
+}
 
-		if !commitRegexp.MatchString(s.Commit) {
-			return errors.Errorf("sources[%d] (%s): unexpected commit. expected: %q, actual: %q", i, s.Name, "40 lowercase hex digits", s.Commit)
-		}
+// validate checks a dotgit: a repository with a tag, a branch and a full
+// commit SHA.
+func (d Dotgit) validate() error {
+	if d.Repository == "" {
+		return errors.New("repository is empty")
+	}
+	// The reference must parse as the OCI client that pulls it parses it
+	// (lowercase repository path, valid host), so that a bad reference
+	// fails when the lock is read, not partway through a build.
+	ref, err := remote.NewRepository(d.Repository)
+	if err != nil {
+		return errors.Wrapf(err, "invalid OCI reference %q", d.Repository)
+	}
+	// A tag, not a digest: the commit pins the content, and the pull lays
+	// the dotgit out under <host>/<repository>/<tag>.
+	if err := ref.Reference.ValidateReferenceAsTag(); err != nil {
+		return errors.Errorf("unexpected repository. expected: %q, actual: %q", "<host>/<repository>:<tag>", d.Repository)
+	}
+	// The host becomes a directory under the work directory, and the pull
+	// removes that directory before it fetches anything: "." or ".." would
+	// point it outside the work directory.
+	if ref.Reference.Registry == "." || ref.Reference.Registry == ".." {
+		return errors.Errorf("unexpected repository host. expected: %q, actual: %q", "<host> (not . or ..)", ref.Reference.Registry)
+	}
+
+	if d.Branch == "" {
+		return errors.New("branch is empty")
+	}
+	if !validBranchName(d.Branch) {
+		return errors.Errorf("unexpected branch. expected: %q, actual: %q", "<branch name> (git check-ref-format --branch)", d.Branch)
+	}
+
+	if !commitRegexp.MatchString(d.Commit) {
+		return errors.Errorf("unexpected commit. expected: %q, actual: %q", "40 lowercase hex digits", d.Commit)
 	}
 
 	return nil

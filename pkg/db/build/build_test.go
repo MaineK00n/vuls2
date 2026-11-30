@@ -85,7 +85,7 @@ func TestBuild(t *testing.T) {
 			lock: build.Lock{Sources: []build.Source{
 				func() build.Source {
 					s := f.source("alpha", "nightly", f.alpha.nightly[0])
-					s.Hold = true
+					s.Dotgit.Hold = true
 					return s
 				}(),
 				f.source("beta", "nightly", f.beta.nightly[0]),
@@ -528,7 +528,7 @@ func newExtracted(t *testing.T, name, id string, n int) extracted {
 // source is a lock row for the extracted repository name, as pushExtracted
 // publishes it.
 func (f fixture) source(name, branch, commit string) build.Source {
-	return build.Source{Name: name, Repository: fmt.Sprintf("%s:vuls-data-extracted-%s", f.registry, name), Branch: branch, Commit: commit}
+	return build.Source{Name: name, Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-%s", f.registry, name), Branch: branch, Commit: commit}}
 }
 
 // pushExtracted packs the repository's .git as a dotgit and pushes it to

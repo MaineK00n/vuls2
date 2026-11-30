@@ -20,14 +20,14 @@ func TestReadLock(t *testing.T) {
 			name: "valid",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"},
-					{"name": "redhat-vex-v1-rhel", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}},
+					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			want: build.Lock{
 				Sources: []build.Source{
-					{Name: "alma-errata", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"},
-					{Name: "redhat-vex-v1-rhel", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"},
+					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				},
 			},
 		},
@@ -35,14 +35,14 @@ func TestReadLock(t *testing.T) {
 			name: "sources from different registries and tags",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "127.0.0.1:5000/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "main", "commit": "0123456789abcdef0123456789abcdef01234567"},
-					{"name": "test", "repository": "ghcr.io/example/fork:test-tag", "branch": "main", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "127.0.0.1:5000/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "main", "commit": "0123456789abcdef0123456789abcdef01234567"}},
+					{"name": "test", "type": "dotgit", "dotgit": {"repository": "ghcr.io/example/fork:test-tag", "branch": "main", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			want: build.Lock{
 				Sources: []build.Source{
-					{Name: "alma-errata", Repository: "127.0.0.1:5000/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"},
-					{Name: "test", Repository: "ghcr.io/example/fork:test-tag", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"},
+					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "127.0.0.1:5000/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "test", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/example/fork:test-tag", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				},
 			},
 		},
@@ -50,14 +50,14 @@ func TestReadLock(t *testing.T) {
 			name: "sources on different branches",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"},
-					{"name": "redhat-vex-v1-rhel", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "main", "commit": "89abcdef0123456789abcdef0123456789abcdef"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}},
+					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "main", "commit": "89abcdef0123456789abcdef0123456789abcdef"}}
 				]
 			}`,
 			want: build.Lock{
 				Sources: []build.Source{
-					{Name: "alma-errata", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"},
-					{Name: "redhat-vex-v1-rhel", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"},
+					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
 				},
 			},
 		},
@@ -65,16 +65,16 @@ func TestReadLock(t *testing.T) {
 			name: "source with hold",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": true},
-					{"name": "alma-osv", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-osv", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": false},
-					{"name": "redhat-vex-v1-rhel", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": true}},
+					{"name": "alma-osv", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-osv", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": false}},
+					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			want: build.Lock{
 				Sources: []build.Source{
-					{Name: "alma-errata", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true},
-					{Name: "alma-osv", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-osv", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"},
-					{Name: "redhat-vex-v1-rhel", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"},
+					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
+					{Name: "alma-osv", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-osv", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				},
 			},
 		},
@@ -82,18 +82,18 @@ func TestReadLock(t *testing.T) {
 			name: "branch with slash",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "release/v1", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "release/v1", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			want: build.Lock{
-				Sources: []build.Source{{Name: "alma-errata", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "release/v1", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				Sources: []build.Source{{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "release/v1", Commit: "0123456789abcdef0123456789abcdef01234567"}}},
 			},
 		},
 		{
 			name: "branch with revision suffix ~1",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly~1", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly~1", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -102,7 +102,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch with revision suffix ^{commit}",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly^{commit}", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly^{commit}", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -111,7 +111,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch with range",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "main..nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "main..nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -120,7 +120,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch with reflog",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly@{1}", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly@{1}", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -129,7 +129,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch starting with dash",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "-nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "-nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -138,7 +138,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch with space",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "night ly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "night ly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -147,7 +147,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch ending in .lock",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly.lock", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly.lock", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -156,7 +156,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch HEAD",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "HEAD", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "HEAD", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -165,7 +165,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch @",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "@", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "@", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -174,7 +174,7 @@ func TestReadLock(t *testing.T) {
 			name: "source without branch",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -183,7 +183,7 @@ func TestReadLock(t *testing.T) {
 			name: "empty branch",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -193,8 +193,8 @@ func TestReadLock(t *testing.T) {
 			name: "invalid branch on a later source",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"},
-					{"name": "redhat-vex-v1-rhel", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly~1", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}},
+					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly~1", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -206,7 +206,7 @@ func TestReadLock(t *testing.T) {
 			in: `{
 				"branch": "nightly",
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -218,7 +218,73 @@ func TestReadLock(t *testing.T) {
 			in: `{
 				"branch": "main",
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "source without type",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "unknown type",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "oci", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "type dotgit without the dotgit object",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit"}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			// An object for a type vuls does not know is an unknown member,
+			// not something to skip.
+			name: "object of an unknown type",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}, "oci": {"repository": "ghcr.io/vulsio/vuls-data-db@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "dotgit fields on the source",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			// hold belongs to the dotgit, whose commit it keeps.
+			name: "hold on the source",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}, "hold": true}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "unknown dotgit member",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "tag": "v1"}}
 				]
 			}`,
 			wantErr: true,
@@ -228,7 +294,7 @@ func TestReadLock(t *testing.T) {
 			in: `{
 				"registry": "ghcr.io/vulsio/vuls-data-db",
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -237,7 +303,7 @@ func TestReadLock(t *testing.T) {
 			name: "unknown source member",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "approved": {}}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}, "approved": {}}
 				]
 			}`,
 			wantErr: true,
@@ -246,7 +312,7 @@ func TestReadLock(t *testing.T) {
 			name: "hold is not a boolean",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": "true"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": "true"}}
 				]
 			}`,
 			wantErr: true,
@@ -264,7 +330,7 @@ func TestReadLock(t *testing.T) {
 			name: "empty name",
 			in: `{
 				"sources": [
-					{"name": "", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -273,8 +339,8 @@ func TestReadLock(t *testing.T) {
 			name: "duplicate name",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"},
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata-2", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}},
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata-2", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -283,7 +349,7 @@ func TestReadLock(t *testing.T) {
 			name: "missing repository",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -292,7 +358,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository without tag",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -301,7 +367,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository with digest",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -310,7 +376,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository host ..",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "../vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "../vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -319,7 +385,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository host .",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "./vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "./vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -328,7 +394,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository without host",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -337,7 +403,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository host only",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -346,7 +412,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository with uppercase path",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/Vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/Vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -355,7 +421,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository with empty path component",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio//vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio//vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -364,7 +430,7 @@ func TestReadLock(t *testing.T) {
 			name: "repository with invalid tag",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:alpha[", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:alpha[", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -373,7 +439,7 @@ func TestReadLock(t *testing.T) {
 			name: "tag too long",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -382,8 +448,8 @@ func TestReadLock(t *testing.T) {
 			name: "duplicate repository",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"},
-					{"name": "alma-errata-2", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}},
+					{"name": "alma-errata-2", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -392,7 +458,7 @@ func TestReadLock(t *testing.T) {
 			name: "short commit",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456"}}
 				]
 			}`,
 			wantErr: true,
@@ -401,7 +467,7 @@ func TestReadLock(t *testing.T) {
 			name: "uppercase commit",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789ABCDEF0123456789ABCDEF01234567"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789ABCDEF0123456789ABCDEF01234567"}}
 				]
 			}`,
 			wantErr: true,
@@ -410,7 +476,7 @@ func TestReadLock(t *testing.T) {
 			name: "branch name as commit",
 			in: `{
 				"sources": [
-					{"name": "alma-errata", "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "nightly"}
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "nightly"}}
 				]
 			}`,
 			wantErr: true,
