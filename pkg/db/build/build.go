@@ -133,10 +133,9 @@ func WithDebug(debug bool) Option {
 // an error leaves no half-built db behind. An output lock (WithOutputLock) is
 // written to a scratch file next to its path before that rename and renamed
 // over its path after it; only a failure of that last rename returns an error
-// with the db in place. A process
-// killed by a signal skips that cleanup and may leave the work directory and
-// the scratch files behind, or, while an output lock is checked, the empty
-// file that holds dbpath (prepareLock).
+// with the db in place. A process killed by a signal skips that cleanup and
+// may leave the work directory and the scratch files behind, or, while an
+// output lock is checked, the empty file that holds dbpath (prepareLock).
 func Build(lockPath string, opts ...Option) error {
 	options := &options{
 		dbtype:      "boltdb",
