@@ -19,6 +19,7 @@ import (
 
 	"github.com/MaineK00n/vuls-data-update/pkg/dotgit/compress"
 	registryPush "github.com/MaineK00n/vuls-data-update/pkg/dotgit/registry/push"
+	dataTypes "github.com/MaineK00n/vuls-data-update/pkg/extract/types/data"
 	datasourceTypes "github.com/MaineK00n/vuls-data-update/pkg/extract/types/datasource"
 	sourceTypes "github.com/MaineK00n/vuls-data-update/pkg/extract/types/source"
 
@@ -51,10 +52,15 @@ func TestBuild(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		lock    build.Lock
-		want    map[sourceTypes.SourceID]dataSource
-		wantErr string
+		name string
+		lock build.Lock
+		want map[sourceTypes.SourceID]dataSource
+		// wantRoot, when set, is the datasources the root CVE-2026-0001
+		// lists, in the order the db keeps: the last added first. Every
+		// source in the fixture carries that root, so the order shows the
+		// order the sources were added in.
+		wantRoot []sourceTypes.SourceID
+		wantErr  string
 	}{
 		{
 			// The tree added must be the pinned commit's, not the head's.
@@ -204,13 +210,23 @@ func TestBuild(t *testing.T) {
 			wantErr: "add delta",
 		},
 		{
-			// A dir is added as it is, between the dotgits, in lock order. Its
+			// A dir is added as it is, between the dotgits, in lock order:
+			// the root all three carry lists them last added first. Its
 			// datasource.json is not stamped, so the db records no commit or
 			// date for it.
 			name: "dir between dotgits",
 			lock: build.Lock{Sources: []build.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[0]),
-				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local", `{"id": "local", "name": "local 1"}`)}},
+				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: func() string {
+					dir := newDir(t, "local", `{"id": "local", "name": "local 1"}`)
+					if err := os.Mkdir(filepath.Join(dir, "data"), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(filepath.Join(dir, "data", "CVE-2026-0001.json"), []byte(`{"id": "CVE-2026-0001", "data_source": {"id": "local"}}`), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					return dir
+				}()}},
 				f.source("beta", "nightly", f.beta.nightly[0]),
 			}},
 			want: map[sourceTypes.SourceID]dataSource{
@@ -218,6 +234,7 @@ func TestBuild(t *testing.T) {
 				"local": {Name: "local 1"},
 				"beta":  {Commit: f.beta.nightly[0], Date: commitDate(1), Name: "beta 1"},
 			},
+			wantRoot: []sourceTypes.SourceID{"beta", "local", "alpha"},
 		},
 		{
 			// A git work tree is a dir like any other: its files are added as
@@ -335,6 +352,11 @@ func TestBuild(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("datasources (-want +got):\n%s", diff)
+			}
+			if tt.wantRoot != nil {
+				if diff := cmp.Diff(tt.wantRoot, rootSources(t, dbpath, "CVE-2026-0001")); diff != "" {
+					t.Errorf("datasources of root CVE-2026-0001 (-want +got):\n%s", diff)
+				}
 			}
 		})
 	}
@@ -779,9 +801,9 @@ func assertEmptyDir(t *testing.T, dir string) {
 }
 
 // newExtracted makes a repository shaped like vuls-data-extracted-<name>:
-// datasource.json at the root declaring id, n commits on nightly (main at
-// the same tip), one stray commit on another branch, and the annotated tag v1
-// on the first commit.
+// datasource.json at the root declaring id, the root CVE-2026-0001 under
+// data/ in id's name, n commits on nightly (main at the same tip), one stray
+// commit on another branch, and the annotated tag v1 on the first commit.
 func newExtracted(t *testing.T, name, id string, n int) extracted {
 	t.Helper()
 
@@ -818,6 +840,15 @@ func newExtracted(t *testing.T, name, id string, n int) extracted {
 		if err := os.WriteFile(filepath.Join(dir, "datasource.json"), bs, 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+
+	// Every source carries the root CVE-2026-0001, which then lists them in
+	// the order they were added.
+	if err := os.Mkdir(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "data", "CVE-2026-0001.json"), fmt.Appendf(nil, `{"id": "CVE-2026-0001", "data_source": {"id": %q}}`, id), 0o644); err != nil {
+		t.Fatal(err)
 	}
 
 	e := extracted{dir: dir}
@@ -864,6 +895,31 @@ func pushExtracted(t *testing.T, registry, name, dir string) {
 	if err := registryPush.Push(fmt.Sprintf("%s:vuls-data-extracted-%s", registry, name), dotgit, "token", registryPush.WithForce(true)); err != nil {
 		t.Fatalf("push %s: %v", name, err)
 	}
+}
+
+// rootSources returns the datasources the root id lists in the db, in the
+// order the db keeps: the last added first.
+func rootSources(t *testing.T, dbpath string, id dataTypes.RootID) []sourceTypes.SourceID {
+	t.Helper()
+
+	s, err := (&session.Config{Type: "boltdb", Path: dbpath, Options: session.StorageOptions{BoltDB: bolt.DefaultOptions}}).New()
+	if err != nil {
+		t.Fatalf("new db connection: %v", err)
+	}
+	if err := s.Storage().Open(); err != nil {
+		t.Fatalf("open db: %v", err)
+	}
+	defer s.Storage().Close()
+
+	r, err := s.Storage().GetRoot(id)
+	if err != nil {
+		t.Fatalf("get root %s: %v", id, err)
+	}
+	ids := make([]sourceTypes.SourceID, 0, len(r.DataSources))
+	for _, ds := range r.DataSources {
+		ids = append(ids, ds.ID)
+	}
+	return ids
 }
 
 func datasources(t *testing.T, dbpath string) map[sourceTypes.SourceID]datasourceTypes.DataSource {
