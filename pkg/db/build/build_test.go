@@ -203,6 +203,91 @@ func TestBuild(t *testing.T) {
 			}},
 			wantErr: "add delta",
 		},
+		{
+			// A dir is added as it is, between the dotgits, in lock order. Its
+			// datasource.json is not stamped, so the db records no commit or
+			// date for it.
+			name: "dir between dotgits",
+			lock: build.Lock{Sources: []build.Source{
+				f.source("alpha", "nightly", f.alpha.nightly[0]),
+				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local", `{"id": "local", "name": "local 1"}`)}},
+				f.source("beta", "nightly", f.beta.nightly[0]),
+			}},
+			want: map[sourceTypes.SourceID]dataSource{
+				"alpha": {Commit: f.alpha.nightly[0], Date: commitDate(1), Name: "alpha 1"},
+				"local": {Name: "local 1"},
+				"beta":  {Commit: f.beta.nightly[0], Date: commitDate(1), Name: "beta 1"},
+			},
+		},
+		{
+			// A git work tree is a dir like any other: its files are added as
+			// they are on disk, the uncommitted datasource.json included, and
+			// .git is not read.
+			name: "dir in a git work tree with an uncommitted change",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "epsilon", Type: build.SourceTypeDir, Dir: &build.Dir{Path: func() string {
+					e := newExtracted(t, "epsilon", "epsilon", 1)
+					if err := os.WriteFile(filepath.Join(e.dir, "datasource.json"), []byte(`{"id": "epsilon", "name": "epsilon uncommitted"}`), 0o644); err != nil {
+						t.Fatal(err)
+					}
+					return e.dir
+				}()}},
+			}},
+			want: map[sourceTypes.SourceID]dataSource{
+				"epsilon": {Name: "epsilon uncommitted"},
+			},
+		},
+		{
+			// Dirs are checked before anything is pulled: zeta's repository
+			// is missing too, but the dir after it fails first.
+			name: "missing dir",
+			lock: build.Lock{Sources: []build.Source{
+				f.source("zeta", "nightly", f.alpha.nightly[0]),
+				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: filepath.Join(t.TempDir(), "missing")}},
+			}},
+			wantErr: "local: dir",
+		},
+		{
+			name: "dir without datasource.json",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: t.TempDir()}},
+			}},
+			wantErr: "datasource.json: no such file or directory",
+		},
+		{
+			name: "dir whose datasource.json has no id",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local", `{"name": "local 1"}`)}},
+			}},
+			wantErr: "id is empty",
+		},
+		{
+			name: "dir that is a file",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: filepath.Join(newDir(t, "local", `{"id": "local", "name": "local 1"}`), "datasource.json")}},
+			}},
+			wantErr: "is not a directory",
+		},
+		{
+			// Two dirs with one id are found with the dirs, before anything
+			// is pulled: zeta's repository is missing too, and comes first.
+			name: "dirs with the same id",
+			lock: build.Lock{Sources: []build.Source{
+				f.source("zeta", "nightly", f.alpha.nightly[0]),
+				{Name: "local-a", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local-a", `{"id": "local", "name": "local a"}`)}},
+				{Name: "local-b", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local-b", `{"id": "local", "name": "local b"}`)}},
+			}},
+			wantErr: `dirs of local-a and local-b both have datasource id "local"`,
+		},
+		{
+			// The dir declares alpha's id, as delta does above.
+			name: "dir with the id of a dotgit",
+			lock: build.Lock{Sources: []build.Source{
+				f.source("alpha", "nightly", f.alpha.nightly[1]),
+				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local", `{"id": "alpha", "name": "local 1"}`)}},
+			}},
+			wantErr: "add local",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -212,9 +297,14 @@ func TestBuild(t *testing.T) {
 			err := runBuild(t, tt.lock, build.WithDBPath(dbpath), build.WithDir(work))
 
 			// However the build ends, no scratch db or extracted tree is
-			// left behind.
+			// left behind. A build that stops at the dirs, before anything
+			// is pulled, has not made the work directory at all.
 			assertNoScratch(t, dbpath)
-			assertEmptyDir(t, work)
+			if _, err := os.Lstat(work); err == nil {
+				assertEmptyDir(t, work)
+			} else if !os.IsNotExist(err) {
+				t.Fatal(err)
+			}
 
 			if tt.wantErr != "" {
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
@@ -390,6 +480,177 @@ func TestBuild_Paths(t *testing.T) {
 
 }
 
+func TestBuild_Dir(t *testing.T) {
+	// writeFile writes content to path, making its directory.
+	writeFile := func(t *testing.T, path, content string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// name returns the name of the datasource id holds in the db.
+	name := func(t *testing.T, dbpath string, id sourceTypes.SourceID) string {
+		t.Helper()
+		ds, ok := datasources(t, dbpath)[id]
+		if !ok || ds.Name == nil {
+			t.Fatalf("datasource %q is not in the db", id)
+		}
+		return *ds.Name
+	}
+
+	t.Run("relative path from the lock's directory", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "locks", "extracted", "local", "datasource.json"), `{"id": "local", "name": "lock directory"}`)
+		writeFile(t, filepath.Join(dir, "extracted", "local", "datasource.json"), `{"id": "local", "name": "current directory"}`)
+		writeFile(t, filepath.Join(dir, "locks", "lock.json"), `{"sources": [{"name": "local", "type": "dir", "dir": {"path": "extracted/local"}}]}`)
+		t.Chdir(dir)
+		dbpath := filepath.Join(t.TempDir(), "vuls.db")
+
+		if err := build.Build(filepath.Join("locks", "lock.json"), build.WithDBPath(dbpath), build.WithDir(t.TempDir())); err != nil {
+			t.Fatalf("Build() error = %v", err)
+		}
+		if got := name(t, dbpath, "local"); got != "lock directory" {
+			t.Errorf("datasource name = %q, want %q", got, "lock directory")
+		}
+		// The dir is left as it was: not stamped, not removed.
+		bs, err := os.ReadFile(filepath.Join(dir, "locks", "extracted", "local", "datasource.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := string(bs); got != `{"id": "local", "name": "lock directory"}` {
+			t.Errorf("datasource.json = %s, want it unchanged", got)
+		}
+	})
+
+	t.Run("relative path through a symlink and ..", func(t *testing.T) {
+		// alias/.. is the parent of alias's target, as the kernel resolves
+		// it, not the lock's directory, as a lexical clean would have it.
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "a", "src", "datasource.json"), `{"id": "local", "name": "kernel"}`)
+		writeFile(t, filepath.Join(dir, "locks", "src", "datasource.json"), `{"id": "local", "name": "lexical"}`)
+		if err := os.MkdirAll(filepath.Join(dir, "a", "b"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(filepath.Join(dir, "a", "b"), filepath.Join(dir, "locks", "alias")); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, "locks", "lock.json"), `{"sources": [{"name": "local", "type": "dir", "dir": {"path": "alias/../src"}}]}`)
+		dbpath := filepath.Join(t.TempDir(), "vuls.db")
+
+		if err := build.Build(filepath.Join(dir, "locks", "lock.json"), build.WithDBPath(dbpath), build.WithDir(t.TempDir())); err != nil {
+			t.Fatalf("Build() error = %v", err)
+		}
+		if got := name(t, dbpath, "local"); got != "kernel" {
+			t.Errorf("datasource name = %q, want %q", got, "kernel")
+		}
+	})
+
+	t.Run("relative path from the directory a symlinked lock is in", func(t *testing.T) {
+		// The paths in a lock are taken from where it lives, however it is
+		// reached.
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "repo", "extracted", "local", "datasource.json"), `{"id": "local", "name": "lock's directory"}`)
+		writeFile(t, filepath.Join(dir, "links", "extracted", "local", "datasource.json"), `{"id": "local", "name": "symlink's directory"}`)
+		writeFile(t, filepath.Join(dir, "repo", "lock.json"), `{"sources": [{"name": "local", "type": "dir", "dir": {"path": "extracted/local"}}]}`)
+		if err := os.Symlink(filepath.Join(dir, "repo", "lock.json"), filepath.Join(dir, "links", "lock.json")); err != nil {
+			t.Fatal(err)
+		}
+		dbpath := filepath.Join(t.TempDir(), "vuls.db")
+
+		if err := build.Build(filepath.Join(dir, "links", "lock.json"), build.WithDBPath(dbpath), build.WithDir(t.TempDir())); err != nil {
+			t.Fatalf("Build() error = %v", err)
+		}
+		if got := name(t, dbpath, "local"); got != "lock's directory" {
+			t.Errorf("datasource name = %q, want %q", got, "lock's directory")
+		}
+	})
+
+	t.Run("relative path with .. from a current directory reached through a symlink", func(t *testing.T) {
+		// The current directory is entered through links/cwd, so $PWD names
+		// the symlink. ../src is taken from where it really is, real/cwd, as
+		// the kernel takes it, not from links, as a lexical clean of $PWD
+		// would have it.
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, "real", "src", "datasource.json"), `{"id": "local", "name": "kernel"}`)
+		writeFile(t, filepath.Join(dir, "links", "src", "datasource.json"), `{"id": "local", "name": "lexical"}`)
+		writeFile(t, filepath.Join(dir, "real", "cwd", "lock.json"), `{"sources": [{"name": "local", "type": "dir", "dir": {"path": "../src"}}]}`)
+		if err := os.Symlink(filepath.Join(dir, "real", "cwd"), filepath.Join(dir, "links", "cwd")); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(filepath.Join(dir, "links", "cwd"))
+		dbpath := filepath.Join(t.TempDir(), "vuls.db")
+
+		if err := build.Build("lock.json", build.WithDBPath(dbpath), build.WithDir(t.TempDir())); err != nil {
+			t.Fatalf("Build() error = %v", err)
+		}
+		if got := name(t, dbpath, "local"); got != "kernel" {
+			t.Errorf("datasource name = %q, want %q", got, "kernel")
+		}
+	})
+
+	t.Run("relative path with .. for stdin from a current directory reached through a symlink", func(t *testing.T) {
+		// As above, for a lock on stdin, whose paths are taken from the
+		// current directory itself.
+		dir, err := filepath.EvalSymlinks(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(dir, "real", "src", "datasource.json"), `{"id": "local", "name": "kernel"}`)
+		writeFile(t, filepath.Join(dir, "links", "src", "datasource.json"), `{"id": "local", "name": "lexical"}`)
+		writeFile(t, filepath.Join(dir, "real", "cwd", "lock.json"), `{"sources": [{"name": "local", "type": "dir", "dir": {"path": "../src"}}]}`)
+		if err := os.Symlink(filepath.Join(dir, "real", "cwd"), filepath.Join(dir, "links", "cwd")); err != nil {
+			t.Fatal(err)
+		}
+		t.Chdir(filepath.Join(dir, "links", "cwd"))
+		stdin, err := os.Open(filepath.Join(dir, "real", "cwd", "lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stdin.Close()
+		original := os.Stdin
+		os.Stdin = stdin
+		t.Cleanup(func() { os.Stdin = original })
+		dbpath := filepath.Join(t.TempDir(), "vuls.db")
+
+		if err := build.Build("-", build.WithDBPath(dbpath), build.WithDir(t.TempDir())); err != nil {
+			t.Fatalf("Build() error = %v", err)
+		}
+		if got := name(t, dbpath, "local"); got != "kernel" {
+			t.Errorf("datasource name = %q, want %q", got, "kernel")
+		}
+	})
+
+	t.Run("relative path from the current directory for stdin", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFile(t, filepath.Join(dir, "locks", "extracted", "local", "datasource.json"), `{"id": "local", "name": "lock directory"}`)
+		writeFile(t, filepath.Join(dir, "extracted", "local", "datasource.json"), `{"id": "local", "name": "current directory"}`)
+		writeFile(t, filepath.Join(dir, "locks", "lock.json"), `{"sources": [{"name": "local", "type": "dir", "dir": {"path": "extracted/local"}}]}`)
+		t.Chdir(dir)
+		stdin, err := os.Open(filepath.Join(dir, "locks", "lock.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer stdin.Close()
+		original := os.Stdin
+		os.Stdin = stdin
+		t.Cleanup(func() { os.Stdin = original })
+		dbpath := filepath.Join(t.TempDir(), "vuls.db")
+
+		if err := build.Build("-", build.WithDBPath(dbpath), build.WithDir(t.TempDir())); err != nil {
+			t.Fatalf("Build() error = %v", err)
+		}
+		if got := name(t, dbpath, "local"); got != "current directory" {
+			t.Errorf("datasource name = %q, want %q", got, "current directory")
+		}
+	})
+}
+
 // fixture is a registry serving the extracted repositories the tests build
 // from: alpha with two commits on nightly, beta and gamma with one each, and
 // delta, which declares alpha's datasource id.
@@ -473,6 +734,20 @@ func writeLock(t *testing.T, lock build.Lock) string {
 		t.Fatalf("write lock: %v", err)
 	}
 	return path
+}
+
+// newDir makes a directory named name holding only the given datasource.json,
+// for a dir source, and returns its path.
+func newDir(t *testing.T, name, datasource string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), name)
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "datasource.json"), []byte(datasource), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return dir
 }
 
 // assertNoScratch fails if a scratch db of dbpath was left behind.

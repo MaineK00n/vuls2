@@ -320,6 +320,98 @@ func TestReadLock(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "dir sources",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}},
+					{"name": "new-source", "type": "dir", "dir": {"path": "./extracted/new-source"}},
+					{"name": "other-source", "type": "dir", "dir": {"path": "/srv/extracted/other-source"}}
+				]
+			}`,
+			want: build.Lock{
+				Sources: []build.Source{
+					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "new-source", Type: build.SourceTypeDir, Dir: &build.Dir{Path: "./extracted/new-source"}},
+					{Name: "other-source", Type: build.SourceTypeDir, Dir: &build.Dir{Path: "/srv/extracted/other-source"}},
+				},
+			},
+		},
+		{
+			// Only the object the type names is checked and read: the dotgit
+			// object of a dir source is decoded, so its members must be
+			// known, but its repository and branch are not checked.
+			name: "dir source with a dotgit object",
+			in: `{
+				"sources": [
+					{"name": "new-source", "type": "dir", "dir": {"path": "./extracted/new-source"}, "dotgit": {"repository": "not a reference", "branch": "nightly~1"}}
+				]
+			}`,
+			want: build.Lock{
+				Sources: []build.Source{
+					{Name: "new-source", Type: build.SourceTypeDir, Dir: &build.Dir{Path: "./extracted/new-source"}, Dotgit: &build.Dotgit{Repository: "not a reference", Branch: "nightly~1"}},
+				},
+			},
+		},
+		{
+			name: "dotgit source with a dir object",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}, "dir": {"path": ""}}
+				]
+			}`,
+			want: build.Lock{
+				Sources: []build.Source{
+					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}, Dir: &build.Dir{Path: ""}},
+				},
+			},
+		},
+		{
+			name: "type dir without the dir object",
+			in: `{
+				"sources": [
+					{"name": "new-source", "type": "dir"}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "dir without path",
+			in: `{
+				"sources": [
+					{"name": "new-source", "type": "dir", "dir": {}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "empty dir path",
+			in: `{
+				"sources": [
+					{"name": "new-source", "type": "dir", "dir": {"path": ""}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "dir field on the source",
+			in: `{
+				"sources": [
+					{"name": "new-source", "type": "dir", "path": "./extracted/new-source"}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			// A dir has nothing to pin.
+			name: "unknown dir member",
+			in: `{
+				"sources": [
+					{"name": "new-source", "type": "dir", "dir": {"path": "./extracted/new-source", "commit": "0123456789abcdef0123456789abcdef01234567"}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
 			name: "unknown member",
 			in: `{
 				"registry": "ghcr.io/vulsio/vuls-data-db",
