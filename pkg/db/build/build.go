@@ -96,12 +96,14 @@ func (o outputLockOption) apply(opts *options) {
 	opts.outputLock = string(o)
 }
 
-// WithOutputLock makes Build write the lock it built to path ("-" writes
-// stdout): the same sources, with the commit each one was built at filled in.
-// A source that follows its branch thus gets the commit it took, so the db can
-// be built again. path may name the lock that was read, to pin every following
-// source at the head it took. A symlink at path is followed, an existing file
-// keeps its mode, and path's directory is made. Empty writes nothing.
+// WithOutputLock makes Build write the lock it built to the file at path: the
+// same sources, with the commit each one was built at filled in. A source that
+// follows its branch thus gets the commit it took, so the db can be built
+// again. path may name the lock that was read, to pin every following source
+// at the head it took. A symlink at path is followed, an existing file keeps
+// its mode, and path's directory is made. Empty writes nothing. "-" is
+// refused rather than taken for stdout: the lock is written to a file and
+// renamed into place whole, which stdout cannot be.
 func WithOutputLock(path string) Option {
 	return outputLockOption(path)
 }
@@ -130,8 +132,8 @@ func WithDebug(debug bool) Option {
 // only when every source has been added and verified, so a build that returns
 // an error leaves no half-built db behind. An output lock (WithOutputLock) is
 // written to a scratch file next to its path before that rename and renamed
-// over its path after it; only a failure of that last rename, or of writing
-// the lock to stdout ("-"), returns an error with the db in place. A process
+// over its path after it; only a failure of that last rename returns an error
+// with the db in place. A process
 // killed by a signal skips that cleanup and may leave the work directory and
 // the scratch files behind, or, while an output lock is checked, the empty
 // file that holds dbpath (prepareLock).
@@ -169,8 +171,12 @@ func Build(lockPath string, opts ...Option) error {
 	} else if !os.IsNotExist(err) {
 		return errors.Wrapf(err, "lstat %s", options.dbpath)
 	}
-	// Likewise the lock written at the end must name a file.
-	if options.outputLock != "" && options.outputLock != "-" {
+	// Likewise the lock written at the end must name a file, and "-" is not
+	// taken for stdout (WithOutputLock); "./-" names a file called "-".
+	if options.outputLock != "" {
+		if options.outputLock == "-" {
+			return errors.New(`output lock "-": writing the lock to stdout is not supported, give a file path`)
+		}
 		switch _, base := filepath.Split(options.outputLock); base {
 		case "", ".", "..":
 			return errors.Errorf("output lock %s does not name a file", options.outputLock)
@@ -201,7 +207,7 @@ func Build(lockPath string, opts ...Option) error {
 	// The lock is written once every source has been added, so where it goes
 	// is settled now, before anything is pulled (prepareLock).
 	var out lockOutput
-	if options.outputLock != "" && options.outputLock != "-" {
+	if options.outputLock != "" {
 		out, err = prepareLock(options.outputLock, filepath.Join(dir, base))
 		if err != nil {
 			return errors.Wrapf(err, "write output lock %s", options.outputLock)
@@ -317,16 +323,7 @@ func Build(lockPath string, opts ...Option) error {
 	}
 	slog.Info("Built", slog.String("dbpath", options.dbpath), slog.Int("sources", len(lock.Sources)))
 
-	switch options.outputLock {
-	case "":
-	case "-":
-		if err := json.MarshalWrite(os.Stdout, built, jsontext.WithIndent("  ")); err != nil {
-			return errors.Wrapf(err, "db %s is in place, but write output lock to stdout", options.dbpath)
-		}
-		if _, err := os.Stdout.WriteString("\n"); err != nil {
-			return errors.Wrapf(err, "db %s is in place, but write output lock to stdout", options.dbpath)
-		}
-	default:
+	if out.scratch != "" {
 		if err := os.Rename(out.scratch, out.path); err != nil {
 			return errors.Wrapf(err, "db %s is in place, but rename %s to %s", options.dbpath, out.scratch, out.path)
 		}

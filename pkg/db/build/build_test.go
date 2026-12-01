@@ -456,39 +456,6 @@ func TestBuild_OutputLock(t *testing.T) {
 		}
 	})
 
-	t.Run("stdout", func(t *testing.T) {
-		// "-" writes stdout, not a file named "-".
-		t.Chdir(t.TempDir())
-		lockPath := writeLock(t, build.Lock{Sources: []build.Source{
-			{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly"}},
-		}})
-		stdout := filepath.Join(t.TempDir(), "stdout")
-		w, err := os.Create(stdout)
-		if err != nil {
-			t.Fatal(err)
-		}
-		original := os.Stdout
-		os.Stdout = w
-		err = build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock("-"))
-		os.Stdout = original
-		if cerr := w.Close(); cerr != nil {
-			t.Fatal(cerr)
-		}
-		if err != nil {
-			t.Fatalf("Build() error = %v", err)
-		}
-
-		want := build.Lock{Sources: []build.Source{
-			{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly", Commit: f.alpha.nightly[1]}},
-		}}
-		if diff := cmp.Diff(want, readLockFile(t, stdout)); diff != "" {
-			t.Errorf("lock on stdout (-want +got):\n%s", diff)
-		}
-		if _, err := os.Lstat("-"); !os.IsNotExist(err) {
-			t.Errorf("file named - written: %v", err)
-		}
-	})
-
 	t.Run("not written when the build fails", func(t *testing.T) {
 		lockPath := writeLock(t, build.Lock{Sources: []build.Source{
 			{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly"}},
@@ -603,6 +570,15 @@ func TestBuild_OutputLock(t *testing.T) {
 					return filepath.Join(dir, "vuls.db"), filepath.Join(dir, "fifo")
 				},
 				wantErr: "is not a regular file",
+			},
+			{
+				name: "-, which is not taken for stdout",
+				paths: func(t *testing.T, dir string) (string, string) {
+					// Taken for a file, "-" would be written in dir.
+					t.Chdir(dir)
+					return filepath.Join(dir, "vuls.db"), "-"
+				},
+				wantErr: `output lock "-": writing the lock to stdout is not supported`,
 			},
 			{
 				name: "trailing slash",

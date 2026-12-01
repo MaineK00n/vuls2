@@ -73,9 +73,9 @@ func NewCmd() *cobra.Command {
 		--dbpath). --dbpath must not exist already. --output-lock is checked
 		before anything is pulled, written next to its path before the db is
 		renamed into place, and renamed over its path right after. That last
-		rename, or the write to stdout for "-", is the one error that leaves
-		the built db at --dbpath: the error says so, and the db has to be
-		moved away before the same build is run again.
+		rename is the one error that leaves the built db at --dbpath: the
+		error says so, and the db has to be moved away before the same build
+		is run again.
 		`),
 		Example: heredoc.Doc(`
 		$ vuls db build db-nightly.lock.json --dbpath ./vuls.db
@@ -98,7 +98,7 @@ func NewCmd() *cobra.Command {
 	_ = cmd.RegisterFlagCompletionFunc("dbtype", utilflag.DBTypeCompletion)
 	cmd.Flags().StringVarP(&options.dbpath, "dbpath", "", options.dbpath, "vuls db path")
 	cmd.Flags().StringVarP(&options.dir, "dir", "", options.dir, "directory under which this build's work directory is created and removed afterwards (the pulled dotgits and restored trees go there, so avoid a tmpfs)")
-	cmd.Flags().StringVarP(&options.outputLock, "output-lock", "", options.outputLock, "after the build, write the lock with the commit every source was built at to this path (\"-\" writes stdout; it may be the lock read)")
+	cmd.Flags().StringVarP(&options.outputLock, "output-lock", "", options.outputLock, "after the build, write the lock with the commit every source was built at to this file (it may be the lock read; \"-\" is refused, not taken for stdout)")
 	cmd.Flags().BoolVarP(&options.debug, "debug", "d", options.debug, "debug mode")
 
 	return cmd
