@@ -58,8 +58,8 @@ type Dotgit struct {
 	// Commit is the full 40-hex SHA the dotgit is checked out at. Without
 	// one (omitted or empty), the source follows its branch: the build
 	// takes the head of the branch in the dotgit it pulls, so the same lock
-	// can build different data at different times. The build reports the
-	// commits it took (WithOutputLock).
+	// can build different data at different times. The build logs the
+	// commit it took and records it in the db, as it does a pinned one.
 	Commit string `json:"commit,omitzero"`
 	// Hold tells whatever maintains the lock not to move this commit:
 	// someone put the source at it on purpose. It needs a commit. The build

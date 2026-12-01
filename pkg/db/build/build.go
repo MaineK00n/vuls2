@@ -1,7 +1,6 @@
 package build
 
 import (
-	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"log/slog"
@@ -33,8 +32,6 @@ type options struct {
 	storageopts session.StorageOptions
 
 	dir string
-
-	outputLock string
 
 	debug bool
 }
@@ -90,24 +87,6 @@ func WithDir(dir string) Option {
 	return dirOption(dir)
 }
 
-type outputLockOption string
-
-func (o outputLockOption) apply(opts *options) {
-	opts.outputLock = string(o)
-}
-
-// WithOutputLock makes Build write the lock it built to the file at path: the
-// same sources, with the commit each one was built at filled in. A source that
-// follows its branch thus gets the commit it took, so the db can be built
-// again. path may name the lock that was read, to pin every following source
-// at the head it took. A symlink at path is followed, an existing file keeps
-// its mode, and path's directory is made. Empty writes nothing. "-" is
-// refused rather than taken for stdout: the lock is written to a file and
-// renamed into place whole, which stdout cannot be.
-func WithOutputLock(path string) Option {
-	return outputLockOption(path)
-}
-
 type debugOption bool
 
 func (o debugOption) apply(opts *options) {
@@ -130,12 +109,8 @@ func WithDebug(debug bool) Option {
 //
 // The db is built in a temporary file next to dbpath and renamed to dbpath
 // only when every source has been added and verified, so a build that returns
-// an error leaves no half-built db behind. An output lock (WithOutputLock) is
-// written to a scratch file next to its path before that rename and renamed
-// over its path after it; only a failure of that last rename returns an error
-// with the db in place. A process killed by a signal skips that cleanup and
-// may leave the work directory and the scratch files behind, or, while an
-// output lock is checked, the empty file that holds dbpath (prepareLock).
+// an error leaves no half-built db behind. A process killed by a signal skips
+// that cleanup and may leave the work directory and the scratch db behind.
 func Build(lockPath string, opts ...Option) error {
 	options := &options{
 		dbtype:      "boltdb",
@@ -170,53 +145,6 @@ func Build(lockPath string, opts ...Option) error {
 	} else if !os.IsNotExist(err) {
 		return errors.Wrapf(err, "lstat %s", options.dbpath)
 	}
-	// Likewise the lock written at the end must name a file, and "-" is not
-	// taken for stdout (WithOutputLock); "./-" names a file called "-".
-	if options.outputLock != "" {
-		if options.outputLock == "-" {
-			return errors.New(`output lock "-": writing the lock to stdout is not supported, give a file path`)
-		}
-		switch _, base := filepath.Split(options.outputLock); base {
-		case "", ".", "..":
-			return errors.Errorf("output lock %s does not name a file", options.outputLock)
-		}
-	}
-
-	// The db is built at target, a scratch file unique to this invocation so
-	// concurrent builds of the same dbpath cannot touch each other's, renamed
-	// over dbpath at the end. It must sit in the directory dbpath is renamed
-	// into, or the final rename can cross filesystems. filepath.Dir would
-	// clean "alias/../vuls.db" lexically to "." while the kernel follows
-	// alias, so split without cleaning, and resolve the directory once it
-	// exists: the scratch db then sits where Rename lands, and the db init,
-	// which makes filepath.Dir of its path, finds that directory in place
-	// instead of making one next to alias.
-	dir, base := filepath.Split(options.dbpath)
-	if dir == "" {
-		dir = "."
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return errors.Wrapf(err, "mkdir %s", dir)
-	}
-	dir, err = filepath.EvalSymlinks(dir)
-	if err != nil {
-		return errors.Wrapf(err, "resolve the directory of %s", options.dbpath)
-	}
-
-	// The lock is written once every source has been added, so where it goes
-	// is settled now, before anything is pulled (prepareLock).
-	var out lockOutput
-	if options.outputLock != "" {
-		out, err = prepareLock(options.outputLock, filepath.Join(dir, base))
-		if err != nil {
-			return errors.Wrapf(err, "write output lock %s", options.outputLock)
-		}
-		defer func() {
-			if err := os.Remove(out.scratch); err != nil && !os.IsNotExist(err) {
-				slog.Warn("Failed to remove scratch lock", slog.String("path", out.scratch), slog.String("err", err.Error()))
-			}
-		}()
-	}
 
 	// Every invocation gets its own work directory, under options.dir (the
 	// system temporary directory when empty), and removes it when Build
@@ -247,6 +175,26 @@ func Build(lockPath string, opts ...Option) error {
 		}
 	}()
 
+	// The db is built at target, a scratch file unique to this invocation so
+	// concurrent builds of the same dbpath cannot touch each other's, renamed
+	// over dbpath at the end. It must sit in the directory dbpath is renamed
+	// into, or the final rename can cross filesystems. filepath.Dir would
+	// clean "alias/../vuls.db" lexically to "." while the kernel follows
+	// alias, so split without cleaning, and resolve the directory once it
+	// exists: the scratch db then sits where Rename lands, and the db init,
+	// which makes filepath.Dir of its path, finds that directory in place
+	// instead of making one next to alias.
+	dir, base := filepath.Split(options.dbpath)
+	if dir == "" {
+		dir = "."
+	}
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return errors.Wrapf(err, "mkdir %s", dir)
+	}
+	dir, err = filepath.EvalSymlinks(dir)
+	if err != nil {
+		return errors.Wrapf(err, "resolve the directory of %s", options.dbpath)
+	}
 	f, err := os.CreateTemp(dir, fmt.Sprintf(".%s.build-*", base))
 	if err != nil {
 		return errors.Wrapf(err, "create scratch db in %s", dir)
@@ -269,7 +217,8 @@ func Build(lockPath string, opts ...Option) error {
 	}
 
 	// built is the lock with every source at the commit it was built at,
-	// which a source without a commit learns from its pull.
+	// which a source without a commit learns from its pull. The db is
+	// verified against it.
 	built := Lock{Sources: slices.Clone(lock.Sources)}
 	ids := make([]sourceTypes.SourceID, len(lock.Sources))
 	for i, s := range lock.Sources {
@@ -308,193 +257,11 @@ func Build(lockPath string, opts ...Option) error {
 		return errors.Wrap(err, "verify")
 	}
 
-	// The lock is written out before the db is renamed into place, so a
-	// lock that cannot be written stops the build with nothing at dbpath;
-	// only its rename comes after the db's.
-	if out.scratch != "" {
-		if err := out.write(built); err != nil {
-			return errors.Wrapf(err, "write output lock %s", options.outputLock)
-		}
-	}
-
 	if err := os.Rename(target, options.dbpath); err != nil {
 		return errors.Wrapf(err, "rename %s to %s", target, options.dbpath)
 	}
 	slog.Info("Built", slog.String("dbpath", options.dbpath), slog.Int("sources", len(lock.Sources)))
 
-	if out.scratch != "" {
-		if err := os.Rename(out.scratch, out.path); err != nil {
-			return errors.Wrapf(err, "db %s is in place, but rename %s to %s", options.dbpath, out.scratch, out.path)
-		}
-		slog.Info("Wrote output lock", slog.String("path", out.path))
-	}
-
-	return nil
-}
-
-// lockOutput is where WithOutputLock's lock goes: a scratch file next to path,
-// renamed over path once the db is in place, so path is either left as it was
-// or replaced as a whole.
-type lockOutput struct {
-	path    string
-	scratch string
-	mode    os.FileMode
-}
-
-// prepareLock settles where the lock given as path is written, and fails for
-// a place it cannot go to, so that this shows before the build rather than
-// after every source. The lock goes to path, or to the file a symlink at path
-// points to, so that a lock read through a symlink is updated where it lives
-// (a dangling one is refused). Its directory is made, as the db's is. A
-// directory or another file that is not a regular one is refused, and so is
-// the db path. The scratch file is created here, so a directory that cannot be
-// written to fails here too. An existing file keeps its mode; a new one gets
-// 0644.
-//
-// Whether path is the db path, or makes a directory there, is asked of the
-// filesystem, as only it knows which names are the same file: "./vuls.db", an
-// absolute path, a symlinked directory and "..", but also another case on a
-// case-insensitive filesystem. dbpath does not exist yet, so while path is
-// checked an empty file holds it. A path that names that file is the db path,
-// and a directory to be made at dbpath, or under it, fails on it as not a
-// directory. The file is removed before prepareLock returns.
-func prepareLock(path, dbpath string) (lockOutput, error) {
-	dbdir, dbbase := filepath.Split(dbpath)
-	if dbdir == "" {
-		dbdir = "."
-	}
-	dbdir, err := realDir(dbdir)
-	if err != nil {
-		return lockOutput{}, errors.Wrapf(err, "resolve the directory of %s", dbpath)
-	}
-	dbpath = filepath.Join(dbdir, dbbase)
-	held, err := holdPath(dbpath)
-	if err != nil {
-		return lockOutput{}, errors.Wrapf(err, "hold the db path %s", dbpath)
-	}
-	defer func() {
-		// Only the file made here is removed. Another build of the same
-		// dbpath may have renamed its db there meanwhile.
-		if fi, err := os.Lstat(dbpath); err != nil || !os.SameFile(fi, held) {
-			return
-		}
-		if err := os.Remove(dbpath); err != nil {
-			slog.Warn("Failed to remove the file holding the db path", slog.String("path", dbpath), slog.String("err", err.Error()))
-		}
-	}()
-
-	out := lockOutput{path: path, mode: 0o644}
-	if fi, err := os.Lstat(path); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 {
-			if out.path, err = filepath.EvalSymlinks(path); err != nil {
-				return lockOutput{}, errors.Wrapf(err, "resolve %s", path)
-			}
-		}
-	} else if !os.IsNotExist(err) {
-		return lockOutput{}, errors.Wrapf(err, "lstat %s", path)
-	}
-
-	dir, base := filepath.Split(out.path)
-	if dir == "" {
-		dir = "."
-	}
-	if err := os.MkdirAll(dir, 0755); err != nil {
-		return lockOutput{}, errors.Wrapf(err, "mkdir %s", dir)
-	}
-	if dir, err = realDir(dir); err != nil {
-		return lockOutput{}, errors.Wrapf(err, "resolve the directory of %s", path)
-	}
-	out.path = filepath.Join(dir, base)
-
-	if fi, err := os.Lstat(out.path); err == nil {
-		switch {
-		case os.SameFile(fi, held):
-			return lockOutput{}, errors.Errorf("%s is the db path", path)
-		case fi.IsDir():
-			return lockOutput{}, errors.Errorf("%s is a directory", path)
-		case !fi.Mode().IsRegular():
-			return lockOutput{}, errors.Errorf("%s is not a regular file", path)
-		}
-		out.mode = fi.Mode().Perm()
-	} else if !os.IsNotExist(err) {
-		return lockOutput{}, errors.Wrapf(err, "lstat %s", out.path)
-	}
-
-	f, err := os.CreateTemp(dir, fmt.Sprintf(".%s.*", base))
-	if err != nil {
-		return lockOutput{}, errors.Wrapf(err, "create scratch file in %s", dir)
-	}
-	if err := f.Close(); err != nil {
-		if rerr := os.Remove(f.Name()); rerr != nil {
-			slog.Warn("Failed to remove scratch lock", slog.String("path", f.Name()), slog.String("err", rerr.Error()))
-		}
-		return lockOutput{}, errors.Wrapf(err, "close %s", f.Name())
-	}
-	out.scratch = f.Name()
-	return out, nil
-}
-
-// holdPath creates an empty file at path, which must not exist, and returns
-// its FileInfo.
-func holdPath(path string) (os.FileInfo, error) {
-	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return nil, errors.Wrapf(err, "create %s", path)
-	}
-	fi, err := f.Stat()
-	if cerr := f.Close(); cerr != nil && err == nil {
-		err = cerr
-	}
-	if err != nil {
-		if rerr := os.Remove(path); rerr != nil {
-			slog.Warn("Failed to remove the file holding the db path", slog.String("path", path), slog.String("err", rerr.Error()))
-		}
-		return nil, errors.Wrapf(err, "stat %s", path)
-	}
-	return fi, nil
-}
-
-// realDir returns dir as an absolute path with every symlink resolved. The
-// symlinks are resolved before the path is made absolute, which cleans it
-// lexically: "alias/.." is the parent of where alias points, as the kernel
-// takes it, not ".". The working directory Abs prepends may itself be reached
-// through a symlink, so the result is resolved once more.
-func realDir(dir string) (string, error) {
-	resolved, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		return "", errors.Wrapf(err, "resolve %s", dir)
-	}
-	abs, err := filepath.Abs(resolved)
-	if err != nil {
-		return "", errors.Wrapf(err, "abs %s", resolved)
-	}
-	return filepath.EvalSymlinks(abs)
-}
-
-// write writes lock to the scratch file as indented JSON and syncs it.
-func (o lockOutput) write(lock Lock) error {
-	f, err := os.OpenFile(o.scratch, os.O_WRONLY|os.O_TRUNC, 0)
-	if err != nil {
-		return errors.Wrapf(err, "open %s", o.scratch)
-	}
-	if err := json.MarshalWrite(f, lock, jsontext.WithIndent("  ")); err != nil {
-		_ = f.Close()
-		return errors.Wrap(err, "marshal lock")
-	}
-	if _, err := f.WriteString("\n"); err != nil {
-		_ = f.Close()
-		return errors.Wrapf(err, "write %s", o.scratch)
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return errors.Wrapf(err, "sync %s", o.scratch)
-	}
-	if err := f.Close(); err != nil {
-		return errors.Wrapf(err, "close %s", o.scratch)
-	}
-	if err := os.Chmod(o.scratch, o.mode); err != nil {
-		return errors.Wrapf(err, "chmod %s", o.scratch)
-	}
 	return nil
 }
 
