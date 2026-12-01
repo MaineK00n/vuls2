@@ -69,9 +69,13 @@ func NewCmd() *cobra.Command {
 		renamed to --dbpath only after every source has been added and
 		verified, so a build that fails with an error leaves nothing behind
 		(one killed by a signal may leave its work directory and scratch
-		files). --dbpath must not exist already. --output-lock is checked
+		files, and, while --output-lock is checked, an empty file at
+		--dbpath). --dbpath must not exist already. --output-lock is checked
 		before anything is pulled, written next to its path before the db is
-		renamed into place, and renamed over its path right after.
+		renamed into place, and renamed over its path right after. That last
+		rename, or the write to stdout for "-", is the one error that leaves
+		the built db at --dbpath: the error says so, and the db has to be
+		moved away before the same build is run again.
 		`),
 		Example: heredoc.Doc(`
 		$ vuls db build db-nightly.lock.json --dbpath ./vuls.db

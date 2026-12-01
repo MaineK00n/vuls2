@@ -321,10 +321,10 @@ func Build(lockPath string, opts ...Option) error {
 	case "":
 	case "-":
 		if err := json.MarshalWrite(os.Stdout, built, jsontext.WithIndent("  ")); err != nil {
-			return errors.Wrap(err, "write output lock to stdout")
+			return errors.Wrapf(err, "db %s is in place, but write output lock to stdout", options.dbpath)
 		}
 		if _, err := os.Stdout.WriteString("\n"); err != nil {
-			return errors.Wrap(err, "write output lock to stdout")
+			return errors.Wrapf(err, "db %s is in place, but write output lock to stdout", options.dbpath)
 		}
 	default:
 		if err := os.Rename(out.scratch, out.path); err != nil {
@@ -377,6 +377,11 @@ func prepareLock(path, dbpath string) (lockOutput, error) {
 		return lockOutput{}, errors.Wrapf(err, "hold the db path %s", dbpath)
 	}
 	defer func() {
+		// Only the file made here is removed. Another build of the same
+		// dbpath may have renamed its db there meanwhile.
+		if fi, err := os.Lstat(dbpath); err != nil || !os.SameFile(fi, held) {
+			return
+		}
 		if err := os.Remove(dbpath); err != nil {
 			slog.Warn("Failed to remove the file holding the db path", slog.String("path", dbpath), slog.String("err", err.Error()))
 		}
