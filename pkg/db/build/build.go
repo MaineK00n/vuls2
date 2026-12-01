@@ -312,7 +312,7 @@ func checkout(workdir, name string, d Dotgit) (string, sourceTypes.SourceID, str
 		checkoutAt, revision, at = d.Branch, fmt.Sprintf("refs/heads/%s", d.Branch), fmt.Sprintf("the head of branch %s", d.Branch)
 	}
 
-	slog.Info("Pull", slog.String("name", name), slog.String("repository", d.Repository), slog.String("branch", d.Branch), slog.String("commit", d.Commit))
+	slog.Info("Pull", slog.String("name", name), slog.String("repository", d.Repository), slog.String("branch", d.Branch), slog.String("at", at))
 	start := time.Now()
 	if err := pull.Pull(d.Repository, pull.WithDir(workdir), pull.WithCheckout(checkoutAt), pull.WithRestore(true)); err != nil {
 		return "", "", "", errors.Wrapf(err, "pull %s at %s", d.Repository, at)
