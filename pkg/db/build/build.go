@@ -133,7 +133,8 @@ func WithDebug(debug bool) Option {
 // over its path after it; only a failure of that last rename, or of writing
 // the lock to stdout ("-"), returns an error with the db in place. A process
 // killed by a signal skips that cleanup and may leave the work directory and
-// the scratch files behind.
+// the scratch files behind, or, while an output lock is checked, the empty
+// file that holds dbpath (prepareLock).
 func Build(lockPath string, opts ...Option) error {
 	options := &options{
 		dbtype:      "boltdb",
@@ -350,28 +351,44 @@ type lockOutput struct {
 // points to, so that a lock read through a symlink is updated where it lives
 // (a dangling one is refused). Its directory is made, as the db's is. A
 // directory or another file that is not a regular one is refused, and so is
-// the db path (compared after resolving both, so "./vuls.db", an absolute path or
-// a symlinked directory cannot pass for another file). The scratch file is
-// created here, so a directory that cannot be written to fails here too. An
-// existing file keeps its mode; a new one gets 0644.
+// the db path. The scratch file is created here, so a directory that cannot be
+// written to fails here too. An existing file keeps its mode; a new one gets
+// 0644.
+//
+// Whether path is the db path, or makes a directory there, is asked of the
+// filesystem, as only it knows which names are the same file: "./vuls.db", an
+// absolute path, a symlinked directory and "..", but also another case on a
+// case-insensitive filesystem. dbpath does not exist yet, so while path is
+// checked an empty file holds it. A path that names that file is the db path,
+// and a directory to be made at dbpath, or under it, fails on it as not a
+// directory. The file is removed before prepareLock returns.
 func prepareLock(path, dbpath string) (lockOutput, error) {
+	dbdir, dbbase := filepath.Split(dbpath)
+	if dbdir == "" {
+		dbdir = "."
+	}
+	dbdir, err := realDir(dbdir)
+	if err != nil {
+		return lockOutput{}, errors.Wrapf(err, "resolve the directory of %s", dbpath)
+	}
+	dbpath = filepath.Join(dbdir, dbbase)
+	held, err := holdPath(dbpath)
+	if err != nil {
+		return lockOutput{}, errors.Wrapf(err, "hold the db path %s", dbpath)
+	}
+	defer func() {
+		if err := os.Remove(dbpath); err != nil {
+			slog.Warn("Failed to remove the file holding the db path", slog.String("path", dbpath), slog.String("err", err.Error()))
+		}
+	}()
+
 	out := lockOutput{path: path, mode: 0o644}
 	if fi, err := os.Lstat(path); err == nil {
 		if fi.Mode()&os.ModeSymlink != 0 {
 			if out.path, err = filepath.EvalSymlinks(path); err != nil {
 				return lockOutput{}, errors.Wrapf(err, "resolve %s", path)
 			}
-			if fi, err = os.Stat(out.path); err != nil {
-				return lockOutput{}, errors.Wrapf(err, "stat %s", out.path)
-			}
 		}
-		switch {
-		case fi.IsDir():
-			return lockOutput{}, errors.Errorf("%s is a directory", path)
-		case !fi.Mode().IsRegular():
-			return lockOutput{}, errors.Errorf("%s is not a regular file", path)
-		}
-		out.mode = fi.Mode().Perm()
 	} else if !os.IsNotExist(err) {
 		return lockOutput{}, errors.Wrapf(err, "lstat %s", path)
 	}
@@ -383,20 +400,23 @@ func prepareLock(path, dbpath string) (lockOutput, error) {
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return lockOutput{}, errors.Wrapf(err, "mkdir %s", dir)
 	}
-	dir, err := realDir(dir)
-	if err != nil {
+	if dir, err = realDir(dir); err != nil {
 		return lockOutput{}, errors.Wrapf(err, "resolve the directory of %s", path)
 	}
 	out.path = filepath.Join(dir, base)
-	dbdir, dbbase := filepath.Split(dbpath)
-	if dbdir == "" {
-		dbdir = "."
-	}
-	if dbdir, err = realDir(dbdir); err != nil {
-		return lockOutput{}, errors.Wrapf(err, "resolve the directory of %s", dbpath)
-	}
-	if out.path == filepath.Join(dbdir, dbbase) {
-		return lockOutput{}, errors.Errorf("%s is the db path", path)
+
+	if fi, err := os.Lstat(out.path); err == nil {
+		switch {
+		case os.SameFile(fi, held):
+			return lockOutput{}, errors.Errorf("%s is the db path", path)
+		case fi.IsDir():
+			return lockOutput{}, errors.Errorf("%s is a directory", path)
+		case !fi.Mode().IsRegular():
+			return lockOutput{}, errors.Errorf("%s is not a regular file", path)
+		}
+		out.mode = fi.Mode().Perm()
+	} else if !os.IsNotExist(err) {
+		return lockOutput{}, errors.Wrapf(err, "lstat %s", out.path)
 	}
 
 	f, err := os.CreateTemp(dir, fmt.Sprintf(".%s.*", base))
@@ -411,6 +431,26 @@ func prepareLock(path, dbpath string) (lockOutput, error) {
 	}
 	out.scratch = f.Name()
 	return out, nil
+}
+
+// holdPath creates an empty file at path, which must not exist, and returns
+// its FileInfo.
+func holdPath(path string) (os.FileInfo, error) {
+	f, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, errors.Wrapf(err, "create %s", path)
+	}
+	fi, err := f.Stat()
+	if cerr := f.Close(); cerr != nil && err == nil {
+		err = cerr
+	}
+	if err != nil {
+		if rerr := os.Remove(path); rerr != nil {
+			slog.Warn("Failed to remove the file holding the db path", slog.String("path", path), slog.String("err", rerr.Error()))
+		}
+		return nil, errors.Wrapf(err, "stat %s", path)
+	}
+	return fi, nil
 }
 
 // realDir returns dir as an absolute path with every symlink resolved. The

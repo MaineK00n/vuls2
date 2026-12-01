@@ -549,6 +549,39 @@ func TestBuild_OutputLock(t *testing.T) {
 				wantErr: "is the db path",
 			},
 			{
+				name: "the db path in another case",
+				paths: func(t *testing.T, dir string) (string, string) {
+					// Only a case-insensitive filesystem (as on macOS and
+					// Windows) takes VULS.DB for vuls.db.
+					if err := os.WriteFile(filepath.Join(dir, "probe"), nil, 0o644); err != nil {
+						t.Fatal(err)
+					}
+					_, err := os.Lstat(filepath.Join(dir, "PROBE"))
+					if err := os.Remove(filepath.Join(dir, "probe")); err != nil {
+						t.Fatal(err)
+					}
+					if err != nil {
+						t.Skip("the filesystem is case-sensitive")
+					}
+					return filepath.Join(dir, "vuls.db"), filepath.Join(dir, "VULS.DB")
+				},
+				wantErr: "is the db path",
+			},
+			{
+				name: "under the db path",
+				paths: func(_ *testing.T, dir string) (string, string) {
+					return filepath.Join(dir, "vuls.db"), filepath.Join(dir, "vuls.db", "built.lock.json")
+				},
+				wantErr: "not a directory",
+			},
+			{
+				name: "through the db path and ..",
+				paths: func(_ *testing.T, dir string) (string, string) {
+					return filepath.Join(dir, "vuls.db"), fmt.Sprintf("%s/../built.lock.json", filepath.Join(dir, "vuls.db"))
+				},
+				wantErr: "not a directory",
+			},
+			{
 				name: "a directory",
 				paths: func(t *testing.T, dir string) (string, string) {
 					if err := os.Mkdir(filepath.Join(dir, "out"), 0o755); err != nil {
@@ -616,7 +649,7 @@ func TestBuild_OutputLock(t *testing.T) {
 					t.Errorf("work directory created before the check: %v", err)
 				}
 				if _, err := os.Lstat(filepath.Join(dir, "vuls.db")); !os.IsNotExist(err) {
-					t.Errorf("db written: %v", err)
+					t.Errorf("db path taken: %v", err)
 				}
 				assertNoScratch(t, filepath.Join(dir, "vuls.db"))
 			})
