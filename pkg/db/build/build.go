@@ -372,9 +372,11 @@ func stampDataSource(path, commit string, date time.Time) (sourceTypes.SourceID,
 	return ds.ID, nil
 }
 
-// verify reads the datasources back from the db and checks them against the
-// lock: every source is there under the ID its datasource.json declared
-// (ids, in lock order), a dotgit at its lock commit, and nothing else is.
+// verify reads the datasources back from the db and checks them against
+// lock, which Build gives with every dotgit at the commit it was built at, so
+// that a dotgit without a commit is checked too: every source is there under
+// the ID its datasource.json declared (ids, in lock order), a dotgit at its
+// commit, and nothing else is.
 func verify(options *options, dbpath string, lock Lock, ids []sourceTypes.SourceID) error {
 	s, err := (&session.Config{
 		Type:    options.dbtype,
