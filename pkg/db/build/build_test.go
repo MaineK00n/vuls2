@@ -27,11 +27,14 @@ import (
 )
 
 // extracted is a test extracted repository: commits on nightly oldest first,
-// plus one commit on the branch stray that nightly does not contain.
+// plus one commit on the branch stray that nightly does not contain, and the
+// annotated tag v1 on the first commit.
 type extracted struct {
 	dir     string
 	nightly []string
 	stray   string
+	// tag is the hash of the tag object v1, not of the commit it points to.
+	tag string
 }
 
 func TestBuild(t *testing.T) {
@@ -109,6 +112,46 @@ func TestBuild(t *testing.T) {
 				"alpha": {Commit: f.alpha.nightly[1], Date: commitDate(2), Name: "alpha 2"},
 				"beta":  {Commit: f.beta.stray, Date: commitDate(2), Name: "beta 1"},
 			},
+		},
+		{
+			// A source without a commit is built at the head of its own
+			// branch: alpha's nightly head, beta's stray head.
+			name: "sources following their branches",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly"}},
+				{Name: "beta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-beta", f.registry), Branch: "stray"}},
+				f.source("gamma", "nightly", f.gamma.nightly[0]),
+			}},
+			want: map[sourceTypes.SourceID]dataSource{
+				"alpha": {Commit: f.alpha.nightly[1], Date: commitDate(2), Name: "alpha 2"},
+				"beta":  {Commit: f.beta.stray, Date: commitDate(2), Name: "beta 1"},
+				"gamma": {Commit: f.gamma.nightly[0], Date: commitDate(1), Name: "gamma 1"},
+			},
+		},
+		{
+			// A tag is not a branch: pull falls back to the tag v1 when
+			// there is no branch v1, and refs/heads/v1 does not resolve.
+			name: "tag as the branch of a source without a commit",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "v1"}},
+			}},
+			wantErr: `"refs/heads/v1" does not name a commit`,
+		},
+		{
+			// The hash of an annotated tag resolves to a commit on nightly,
+			// but is refused rather than built at that commit.
+			name: "annotated tag's hash as the commit",
+			lock: build.Lock{Sources: []build.Source{
+				f.source("alpha", "nightly", f.alpha.tag),
+			}},
+			wantErr: "is not a commit's own full hash",
+		},
+		{
+			name: "unknown branch without a commit",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "release"}},
+			}},
+			wantErr: "at the head of branch release",
 		},
 		{
 			name: "commit outside the branch",
@@ -462,7 +505,8 @@ func assertEmptyDir(t *testing.T, dir string) {
 
 // newExtracted makes a repository shaped like vuls-data-extracted-<name>:
 // datasource.json at the root declaring id, n commits on nightly (main at
-// the same tip), and one stray commit on another branch.
+// the same tip), one stray commit on another branch, and the annotated tag v1
+// on the first commit.
 func newExtracted(t *testing.T, name, id string, n int) extracted {
 	t.Helper()
 
@@ -512,6 +556,8 @@ func newExtracted(t *testing.T, name, id string, n int) extracted {
 		e.nightly = append(e.nightly, run(commitDate(i), "rev-parse", "HEAD"))
 	}
 	run(commitDate(n), "branch", "main")
+	run(commitDate(n), "tag", "-a", "-m", "v1", "v1", e.nightly[0])
+	e.tag = run(commitDate(n), "rev-parse", "v1")
 
 	run(commitDate(n+1), "switch", "-q", "-c", "stray", e.nightly[0])
 	if err := os.WriteFile(filepath.Join(dir, "README.md"), []byte("stray\n"), 0o644); err != nil {

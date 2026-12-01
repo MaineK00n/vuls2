@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/pkg/errors"
@@ -97,9 +98,10 @@ func WithDebug(debug bool) Option {
 }
 
 // Build reads the lock at lockPath ("-" reads stdin), initializes a db and
-// adds every source of the lock at its pinned commit, one source at a time in
-// lock order: pull the dotgit with the tree of the commit written out, check
-// that the commit belongs to the source's branch, add it and remove it.
+// adds every source of the lock at its commit, or at the head of its branch
+// for a source without one, one source at a time in lock order: pull the
+// dotgit with the tree of the commit written out, check that the commit
+// belongs to the source's branch, add it and remove it.
 // Adding in lock order makes the data in the db the same for the same lock: a
 // vulnerability root lists its sources in the order they were added. The file
 // itself is not the same byte for byte, as LastModified and the page layout
@@ -214,21 +216,29 @@ func Build(lockPath string, opts ...Option) error {
 		return errors.Wrap(err, "init db")
 	}
 
+	// built is the lock with every source at the commit it was built at,
+	// which a source without a commit learns from its pull. The db is
+	// verified against it.
+	built := Lock{Sources: slices.Clone(lock.Sources)}
 	ids := make([]sourceTypes.SourceID, len(lock.Sources))
 	for i, s := range lock.Sources {
 		var root string
 		switch s.Type {
 		case SourceTypeDotgit:
-			r, id, err := checkout(workdir, s.Name, *s.Dotgit)
+			r, id, commit, err := checkout(workdir, s.Name, *s.Dotgit)
 			if err != nil {
 				return errors.Wrapf(err, "checkout %s", s.Name)
 			}
 			root, ids[i] = r, id
+			// A copy, so that the lock read keeps its own dotgit.
+			d := *s.Dotgit
+			d.Commit = commit
+			built.Sources[i].Dotgit = &d
 		default:
 			return errors.Errorf("%s: unexpected type. expected: %q, actual: %q", s.Name, []SourceType{SourceTypeDotgit}, s.Type)
 		}
 
-		slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(ids[i])))
+		slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(ids[i])), slog.String("commit", built.Sources[i].Dotgit.Commit))
 		start := time.Now()
 		if err := dbAdd.Add(root, dbAdd.WithDBType(options.dbtype), dbAdd.WithDBPath(target), dbAdd.WithStorageOptions(options.storageopts), dbAdd.WithDebug(options.debug)); err != nil {
 			return errors.Wrapf(err, "add %s", s.Name)
@@ -243,7 +253,7 @@ func Build(lockPath string, opts ...Option) error {
 	}
 
 	slog.Info("Verify datasources")
-	if err := verify(options, target, lock, ids); err != nil {
+	if err := verify(options, target, built, ids); err != nil {
 		return errors.Wrap(err, "verify")
 	}
 
@@ -278,39 +288,56 @@ func readLock(path string) (Lock, error) {
 
 // checkout pulls the dotgit of the source name into workdir with the tree of
 // its commit written out, checks that the commit is on its branch, and
-// stamps datasource.json with the commit and its author date. It returns the
-// repository root and the source ID datasource.json declares.
+// stamps datasource.json with the commit and its author date. A dotgit
+// without a commit takes the head of its branch. It returns the repository
+// root, the source ID datasource.json declares and the commit.
 //
 // The branch is checked after the tree is written, as pkg/dotgit checks a
 // commit out only as part of a pull. A commit that is not in the dotgit
 // already fails the pull, so only one that is there but off the branch
 // costs a tree write.
-func checkout(workdir, name string, d Dotgit) (string, sourceTypes.SourceID, error) {
+func checkout(workdir, name string, d Dotgit) (string, sourceTypes.SourceID, string, error) {
 	ref, err := remote.NewRepository(d.Repository)
 	if err != nil {
-		return "", "", errors.Wrapf(err, "parse %s", d.Repository)
+		return "", "", "", errors.Wrapf(err, "parse %s", d.Repository)
 	}
 	root := filepath.Join(workdir, ref.Reference.Registry, ref.Reference.Repository, ref.Reference.Reference)
 
-	slog.Info("Pull", slog.String("name", name), slog.String("repository", d.Repository), slog.String("branch", d.Branch), slog.String("commit", d.Commit))
-	start := time.Now()
-	if err := pull.Pull(d.Repository, pull.WithDir(workdir), pull.WithCheckout(d.Commit), pull.WithRestore(true)); err != nil {
-		return "", "", errors.Wrapf(err, "pull %s at %s", d.Repository, d.Commit)
+	// A dotgit without a commit is checked out at its branch, which pull
+	// switches to when refs/heads/<branch> exists, and its commit is read
+	// back from that ref. When the branch is missing, pull falls back to a
+	// tag or a commit of that name, which the ref does not resolve to.
+	checkoutAt, revision, at := d.Commit, d.Commit, d.Commit
+	if d.Commit == "" {
+		checkoutAt, revision, at = d.Branch, fmt.Sprintf("refs/heads/%s", d.Branch), fmt.Sprintf("the head of branch %s", d.Branch)
 	}
-	if err := contains.Contains(root, d.Commit, contains.WithBranch(d.Branch)); err != nil {
-		return "", "", errors.Wrapf(err, "check %s is on %s in %s", d.Commit, d.Branch, d.Repository)
-	}
-	c, err := show.Show(root, d.Commit)
-	if err != nil {
-		return "", "", errors.Wrapf(err, "show %s in %s", d.Commit, d.Repository)
-	}
-	id, err := stampDataSource(filepath.Join(root, "datasource.json"), d.Commit, c.AuthorTime)
-	if err != nil {
-		return "", "", errors.Wrap(err, "stamp datasource.json")
-	}
-	slog.Info("Pulled", slog.String("name", name), slog.String("id", string(id)), slog.Duration("elapsed", time.Since(start).Round(time.Millisecond)))
 
-	return root, id, nil
+	slog.Info("Pull", slog.String("name", name), slog.String("repository", d.Repository), slog.String("branch", d.Branch), slog.String("at", at))
+	start := time.Now()
+	if err := pull.Pull(d.Repository, pull.WithDir(workdir), pull.WithCheckout(checkoutAt), pull.WithRestore(true)); err != nil {
+		return "", "", "", errors.Wrapf(err, "pull %s at %s", d.Repository, at)
+	}
+	c, err := show.Show(root, revision)
+	if err != nil {
+		return "", "", "", errors.Wrapf(err, "show %s in %s", revision, d.Repository)
+	}
+	// A pinned commit is checked as the lock spells it, so that a hash
+	// which only resolves to a commit, such as an annotated tag's, is
+	// refused rather than built at that commit.
+	commit := d.Commit
+	if commit == "" {
+		commit = c.Hash
+	}
+	if err := contains.Contains(root, commit, contains.WithBranch(d.Branch)); err != nil {
+		return "", "", "", errors.Wrapf(err, "check %s is on %s in %s", commit, d.Branch, d.Repository)
+	}
+	id, err := stampDataSource(filepath.Join(root, "datasource.json"), commit, c.AuthorTime)
+	if err != nil {
+		return "", "", "", errors.Wrap(err, "stamp datasource.json")
+	}
+	slog.Info("Pulled", slog.String("name", name), slog.String("id", string(id)), slog.String("commit", commit), slog.Duration("elapsed", time.Since(start).Round(time.Millisecond)))
+
+	return root, id, commit, nil
 }
 
 // stampDataSource records the checked-out commit and its date as the
@@ -345,9 +372,11 @@ func stampDataSource(path, commit string, date time.Time) (sourceTypes.SourceID,
 	return ds.ID, nil
 }
 
-// verify reads the datasources back from the db and checks them against the
-// lock: every source is there under the ID its datasource.json declared
-// (ids, in lock order), a dotgit at its lock commit, and nothing else is.
+// verify reads the datasources back from the db and checks them against
+// lock, which Build gives with every dotgit at the commit it was built at, so
+// that a dotgit without a commit is checked too: every source is there under
+// the ID its datasource.json declared (ids, in lock order), a dotgit at its
+// commit, and nothing else is.
 func verify(options *options, dbpath string, lock Lock, ids []sourceTypes.SourceID) error {
 	s, err := (&session.Config{
 		Type:    options.dbtype,

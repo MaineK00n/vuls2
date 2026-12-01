@@ -48,10 +48,16 @@ func NewCmd() *cobra.Command {
 		   ]}
 
 		The only type is "dotgit": the extracted dotgit in "dotgit", pinned to
-		one commit of its branch. Each source names its own branch, so one db
-		can take a source from main and the others from nightly. A dotgit may
-		also carry "hold": true. It tells whatever maintains the lock not to
-		move that commit; the build does not read it.
+		one commit of its branch or following the branch. Each source names
+		its own branch, so one db can take a source from main and the others
+		from nightly. A dotgit without "commit" follows its branch: it is
+		built at the head of the branch in the dotgit pulled, so the same
+		lock can build different data at different times. The commit it was
+		built at is logged and recorded in the db, as a pinned one is.
+
+		A dotgit with a commit may also carry "hold": true. It tells whatever
+		maintains the lock not to move that commit; the build does not read
+		it.
 
 		Sources are built one at a time, in lock order: each dotgit is pulled
 		from its repository with the tree of its commit written out (the

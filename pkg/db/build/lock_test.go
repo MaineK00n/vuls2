@@ -62,6 +62,36 @@ func TestReadLock(t *testing.T) {
 			},
 		},
 		{
+			// A dotgit without a commit follows its branch; "" is read as no
+			// commit.
+			name: "sources without commit",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly"}},
+					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "main", "commit": ""}},
+					{"name": "ubuntu-cve-tracker", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
+				]
+			}`,
+			want: build.Lock{
+				Sources: []build.Source{
+					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly"}},
+					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "main"}},
+					{Name: "ubuntu-cve-tracker", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				},
+			},
+		},
+		{
+			// A hold keeps a dotgit at its commit, so one without a commit
+			// cannot carry it.
+			name: "hold without commit",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "hold": true}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
 			name: "source with hold",
 			in: `{
 				"sources": [
@@ -313,6 +343,24 @@ func TestReadLock(t *testing.T) {
 			in: `{
 				"sources": [
 					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": "true"}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "hold in another case",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "Hold": true}}
+				]
+			}`,
+			wantErr: true,
+		},
+		{
+			name: "duplicate hold",
+			in: `{
+				"sources": [
+					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": true, "hold": false}}
 				]
 			}`,
 			wantErr: true,

@@ -55,13 +55,17 @@ type Dotgit struct {
 	// refused. Each source names its own, so one db can take a source from
 	// main and the others from nightly.
 	Branch string `json:"branch"`
-	// Commit is the full 40-hex SHA the dotgit is checked out at.
-	Commit string `json:"commit"`
+	// Commit is the full 40-hex SHA the dotgit is checked out at. Without
+	// one (omitted or empty), the source follows its branch: the build
+	// takes the head of the branch in the dotgit it pulls, so the same lock
+	// can build different data at different times. The build logs the
+	// commit it took and records it in the db, as it does a pinned one.
+	Commit string `json:"commit,omitzero"`
 	// Hold tells whatever maintains the lock not to move this commit:
-	// someone put the source at it on purpose. The build does not read it,
-	// and a held source is built at its commit like any other. It is part of
-	// the format so that a lock carrying it is not refused for an unknown
-	// member.
+	// someone put the source at it on purpose. It needs a commit. The build
+	// does not read it, and a held source is built at its commit like any
+	// other. It is part of the format so that a lock carrying it is not
+	// refused for an unknown member.
 	Hold bool `json:"hold,omitzero"`
 }
 
@@ -108,7 +112,8 @@ func ReadLock(r io.Reader) (Lock, error) {
 
 // Validate checks that the lock can be built from: at least one source, each
 // with a unique name and a known type, and the object that type names. For a
-// dotgit: a unique repository with a tag, a branch and a full commit SHA.
+// dotgit: a unique repository with a tag, a branch, and either a full commit
+// SHA or no commit (and then no hold).
 func (l Lock) Validate() error {
 	if len(l.Sources) == 0 {
 		return errors.New("sources is empty")
@@ -146,8 +151,8 @@ func (l Lock) Validate() error {
 	return nil
 }
 
-// validate checks a dotgit: a repository with a tag, a branch and a full
-// commit SHA.
+// validate checks a dotgit: a repository with a tag, a branch, and either a
+// full commit SHA or no commit (and then no hold).
 func (d Dotgit) validate() error {
 	if d.Repository == "" {
 		return errors.New("repository is empty")
@@ -178,8 +183,16 @@ func (d Dotgit) validate() error {
 		return errors.Errorf("unexpected branch. expected: %q, actual: %q", "<branch name> (git check-ref-format --branch)", d.Branch)
 	}
 
+	if d.Commit == "" {
+		// A hold keeps a dotgit at its commit; one that follows its branch
+		// has none to keep.
+		if d.Hold {
+			return errors.New("hold without a commit")
+		}
+		return nil
+	}
 	if !commitRegexp.MatchString(d.Commit) {
-		return errors.Errorf("unexpected commit. expected: %q, actual: %q", "40 lowercase hex digits", d.Commit)
+		return errors.Errorf("unexpected commit. expected: %q, actual: %q", "40 lowercase hex digits (or no commit to follow the branch)", d.Commit)
 	}
 
 	return nil
