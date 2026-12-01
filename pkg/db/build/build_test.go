@@ -390,7 +390,7 @@ func TestBuild_Paths(t *testing.T) {
 
 }
 
-func TestBuild_WriteLock(t *testing.T) {
+func TestBuild_OutputLock(t *testing.T) {
 	f := newFixture(t)
 
 	t.Run("commits filled in", func(t *testing.T) {
@@ -402,7 +402,7 @@ func TestBuild_WriteLock(t *testing.T) {
 		}})
 		out := filepath.Join(t.TempDir(), "built.lock.json")
 
-		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithWriteLock(out)); err != nil {
+		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock(out)); err != nil {
 			t.Fatalf("Build() error = %v", err)
 		}
 
@@ -437,7 +437,7 @@ func TestBuild_WriteLock(t *testing.T) {
 			{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly"}},
 		}})
 
-		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithWriteLock(lockPath)); err != nil {
+		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock(lockPath)); err != nil {
 			t.Fatalf("Build() error = %v", err)
 		}
 
@@ -469,7 +469,7 @@ func TestBuild_WriteLock(t *testing.T) {
 		}
 		original := os.Stdout
 		os.Stdout = w
-		err = build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithWriteLock("-"))
+		err = build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock("-"))
 		os.Stdout = original
 		if cerr := w.Close(); cerr != nil {
 			t.Fatal(cerr)
@@ -496,7 +496,7 @@ func TestBuild_WriteLock(t *testing.T) {
 		}})
 		out := filepath.Join(t.TempDir(), "built.lock.json")
 
-		err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithWriteLock(out))
+		err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock(out))
 		if err == nil || !strings.Contains(err.Error(), "checkout zeta") {
 			t.Fatalf("Build() error = %v, want checkout zeta", err)
 		}
@@ -605,10 +605,10 @@ func TestBuild_WriteLock(t *testing.T) {
 		for _, tt := range tests {
 			t.Run(tt.name, func(t *testing.T) {
 				dir := t.TempDir()
-				dbpath, writeLock := tt.paths(t, dir)
+				dbpath, outputLock := tt.paths(t, dir)
 				work := filepath.Join(t.TempDir(), "work")
 
-				err := runBuild(t, lock, build.WithDBPath(dbpath), build.WithDir(work), build.WithWriteLock(writeLock))
+				err := runBuild(t, lock, build.WithDBPath(dbpath), build.WithDir(work), build.WithOutputLock(outputLock))
 				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
 					t.Fatalf("Build() error = %v, want %q", err, tt.wantErr)
 				}
@@ -630,7 +630,7 @@ func TestBuild_WriteLock(t *testing.T) {
 		}})
 		dir := t.TempDir()
 
-		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(dir, "db", "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithWriteLock(filepath.Join(dir, "out", "built.lock.json"))); err != nil {
+		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(dir, "db", "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock(filepath.Join(dir, "out", "built.lock.json"))); err != nil {
 			t.Fatalf("Build() error = %v", err)
 		}
 
@@ -656,7 +656,7 @@ func TestBuild_WriteLock(t *testing.T) {
 			{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly"}},
 		}})
 
-		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithWriteLock(fmt.Sprintf("%s/../built.lock.json", filepath.Join(root, "alias")))); err != nil {
+		if err := build.Build(lockPath, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock(fmt.Sprintf("%s/../built.lock.json", filepath.Join(root, "alias")))); err != nil {
 			t.Fatalf("Build() error = %v", err)
 		}
 
@@ -693,7 +693,7 @@ func TestBuild_WriteLock(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		if err := build.Build(link, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithWriteLock(link)); err != nil {
+		if err := build.Build(link, build.WithDBPath(filepath.Join(t.TempDir(), "vuls.db")), build.WithDir(filepath.Join(t.TempDir(), "work")), build.WithOutputLock(link)); err != nil {
 			t.Fatalf("Build() error = %v", err)
 		}
 

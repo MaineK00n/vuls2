@@ -59,7 +59,7 @@ type Dotgit struct {
 	// one (omitted or empty), the source follows its branch: the build
 	// takes the head of the branch in the dotgit it pulls, so the same lock
 	// can build different data at different times. The build reports the
-	// commits it took (WithWriteLock).
+	// commits it took (WithOutputLock).
 	Commit string `json:"commit,omitzero"`
 	// Hold tells whatever maintains the lock not to move this commit:
 	// someone put the source at it on purpose. It needs a commit. The build
