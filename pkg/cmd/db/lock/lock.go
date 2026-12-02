@@ -120,10 +120,10 @@ func newSetCmd() *cobra.Command {
 		--from, --if-repository and --if-branch take the source as it was
 		judged, and refuse it once it has changed: a source in another
 		repository or on another branch is refused, written or not, and a
-		source to be moved has to be at the commit --from names. A source
-		already as asked is left as it is whatever --from says, so that a run
-		that went through can be run again. A flag given empty is refused:
-		leave it out to expect nothing.
+		source to be changed (moved, held or released) has to be at the
+		commit --from names. A source already as asked is left as it is
+		whatever --from says, so that a run that went through can be run
+		again. A flag given empty is refused: leave it out to expect nothing.
 
 		--hold holds the source at <commit>: whatever maintains the lock
 		leaves a held source alone (vuls db lock bump does). --hold=false

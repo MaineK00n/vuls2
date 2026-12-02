@@ -2,6 +2,7 @@ package lock_test
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"log"
 	"log/slog"
@@ -27,6 +28,8 @@ func TestNewCmd(t *testing.T) {
 		wantLock   string
 		wantErr    string
 		wantLog    string
+		// closedStdout makes every write to stdout fail.
+		closedStdout bool
 	}{
 		{
 			name: "show prints the lock in the form every write takes",
@@ -211,6 +214,15 @@ func TestNewCmd(t *testing.T) {
 			wantLog:  "",
 		},
 		{
+			// Nothing is logged for a lock that was not put out.
+			name:         "set reports a lock it could not print",
+			args:         []string{"set", "-", "alpha", "89abcdef0123456789abcdef0123456789abcdef"},
+			stdin:        `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			closedStdout: true,
+			wantErr:      "db lock set: write lock: stdout is closed",
+			wantLog:      "",
+		},
+		{
 			name:    "set -w refuses stdin",
 			args:    []string{"set", "-", "alpha", "89abcdef0123456789abcdef0123456789abcdef", "-w"},
 			stdin:   `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
@@ -321,6 +333,29 @@ func TestNewCmd(t *testing.T) {
 			wantLog:  "level=WARN msg=\"Held, left as it is\" name=alpha commit=0123456789abcdef0123456789abcdef01234567\n",
 		},
 		{
+			name:     "bump -w of a source already at the commit leaves the file",
+			args:     []string{"bump", "LOCK", "alpha", "0123456789abcdef0123456789abcdef01234567", "--from", "1111111111111111111111111111111111111111", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLog:  "level=INFO msg=Unchanged name=alpha commit=0123456789abcdef0123456789abcdef01234567\n",
+		},
+		{
+			// The hold left nothing out: the source is where bump would put it.
+			name:     "bump -w of a held source already at the commit warns of nothing",
+			args:     []string{"bump", "LOCK", "alpha", "0123456789abcdef0123456789abcdef01234567", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": true}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567", "hold": true}}]}`,
+			wantLog:  "level=INFO msg=Unchanged name=alpha commit=0123456789abcdef0123456789abcdef01234567\n",
+		},
+		{
+			name:         "bump reports a lock it could not print",
+			args:         []string{"bump", "-", "alpha", "89abcdef0123456789abcdef0123456789abcdef"},
+			stdin:        `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			closedStdout: true,
+			wantErr:      "db lock bump: write lock: stdout is closed",
+			wantLog:      "",
+		},
+		{
 			name:    "bump -w refuses stdin",
 			args:    []string{"bump", "-", "alpha", "89abcdef0123456789abcdef0123456789abcdef", "-w"},
 			stdin:   `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
@@ -380,6 +415,9 @@ func TestNewCmd(t *testing.T) {
 			cmd.SetIn(strings.NewReader(tt.stdin))
 			var stdout bytes.Buffer
 			cmd.SetOut(&stdout)
+			if tt.closedStdout {
+				cmd.SetOut(closedWriter{})
+			}
 			cmd.SetErr(io.Discard)
 
 			err := cmd.Execute()
@@ -432,4 +470,11 @@ func captureLog(t *testing.T) *bytes.Buffer {
 		},
 	})))
 	return &buf
+}
+
+// closedWriter is a stdout that takes nothing.
+type closedWriter struct{}
+
+func (closedWriter) Write([]byte) (int, error) {
+	return 0, errors.New("stdout is closed")
 }
