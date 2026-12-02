@@ -642,3 +642,42 @@ func TestRead(t *testing.T) {
 		})
 	}
 }
+
+func TestLock_Pinned(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      lock.Lock
+		wantErr string
+	}{
+		{
+			name: "dotgits with commits",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef", Hold: true}},
+			}},
+		},
+		{
+			name: "a dotgit that follows its branch and a dir",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main"}},
+				{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
+			}},
+			wantErr: `not pinned: beta (a dotgit without a commit), local (type "dir")`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.in.Pinned()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("Pinned() error = %v", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tt.wantErr {
+				t.Errorf("Pinned() error = %v, wantErr %q", err, tt.wantErr)
+			}
+		})
+	}
+}

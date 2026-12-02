@@ -87,7 +87,7 @@ func NewCmd() *cobra.Command {
 		`),
 		Example: heredoc.Doc(`
 		$ vuls db build db-nightly.lock.json --dbpath ./vuls.db
-		$ jq '.sources |= map(select(.name == "alma-errata"))' db-nightly.lock.json | vuls db build - --dbpath ./mini.db
+		$ vuls db lock show db-nightly.lock.json alma-errata | vuls db build - --dbpath ./mini.db
 		`),
 		Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
