@@ -45,10 +45,16 @@ func (l Lock) Encode(w io.Writer) error {
 	return nil
 }
 
-// WriteFile writes l over the lock at path, as Encode writes it. It writes a
-// file next to the lock and renames it over the lock, so that a reader sees
-// the old lock or the new one and never a part of either. A symlink at path
-// is followed and stays, and the lock keeps its permissions.
+// WriteFile writes l over the lock at path, as Encode writes it. It writes and
+// syncs a file next to the lock and renames it over the lock, so that a reader
+// sees the old lock or the new one and never a part of either:
+//   - A symlink at path is followed and stays.
+//   - The new file takes the permission bits of the lock, but not its owner,
+//     ACLs or extended attributes, and another hard link to the lock keeps
+//     the old lock.
+//   - The directory of the lock has to be writable.
+//   - A kill can leave the file next to the lock behind, named after it:
+//     ".<name of the lock>.<random digits>".
 func WriteFile(path string, l Lock) error {
 	var buf bytes.Buffer
 	if err := l.Encode(&buf); err != nil {
@@ -81,6 +87,10 @@ func WriteFile(path string, l Lock) error {
 	if err := f.Chmod(info.Mode().Perm()); err != nil {
 		_ = f.Close()
 		return errors.Wrapf(err, "chmod %s", f.Name())
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return errors.Wrapf(err, "sync %s", f.Name())
 	}
 	if err := f.Close(); err != nil {
 		return errors.Wrapf(err, "close %s", f.Name())

@@ -186,11 +186,15 @@ func (l Lock) Validate() error {
 	return nil
 }
 
-// Pinned checks that every source of l is a dotgit with a commit, which
-// builds the same data for as long as its commit stays on its branch. A dir
-// holds whatever is on disk at the build, and a dotgit without a commit
-// follows its branch, so neither is pinned.
+// Pinned validates l and checks that every source of l is a dotgit with a
+// commit, which builds the same data for as long as its commit stays on its
+// branch. A dir holds whatever is on disk at the build, and a dotgit without
+// a commit follows its branch, so neither is pinned.
 func (l Lock) Pinned() error {
+	if err := l.Validate(); err != nil {
+		return errors.Wrap(err, "validate lock")
+	}
+
 	var unpinned []string
 	for _, s := range l.Sources {
 		switch {
