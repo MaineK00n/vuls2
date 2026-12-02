@@ -22,6 +22,7 @@ import (
 
 	dbAdd "github.com/MaineK00n/vuls2/pkg/db/add"
 	dbInit "github.com/MaineK00n/vuls2/pkg/db/init"
+	dbLock "github.com/MaineK00n/vuls2/pkg/db/lock"
 	"github.com/MaineK00n/vuls2/pkg/db/session"
 	utilos "github.com/MaineK00n/vuls2/pkg/util/os"
 )
@@ -227,7 +228,7 @@ func Build(lockPath string, opts ...Option) error {
 	// built is the lock with every dotgit at the commit it was built at,
 	// which a dotgit without a commit learns from its pull. A dir is kept as
 	// it is. The db is verified against it.
-	built := Lock{Sources: slices.Clone(lock.Sources)}
+	built := dbLock.Lock{Sources: slices.Clone(lock.Sources)}
 	ids := make([]sourceTypes.SourceID, len(lock.Sources))
 	for i, s := range lock.Sources {
 		var (
@@ -235,7 +236,7 @@ func Build(lockPath string, opts ...Option) error {
 			remove bool
 		)
 		switch s.Type {
-		case SourceTypeDotgit:
+		case dbLock.SourceTypeDotgit:
 			r, id, commit, err := checkout(workdir, s.Name, *s.Dotgit)
 			if err != nil {
 				return errors.Wrapf(err, "checkout %s", s.Name)
@@ -250,13 +251,13 @@ func Build(lockPath string, opts ...Option) error {
 			d.Commit = commit
 			built.Sources[i].Dotgit = &d
 			slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(id)), slog.String("commit", commit))
-		case SourceTypeDir:
+		case dbLock.SourceTypeDir:
 			// The directory is the caller's: added as it is, and neither
 			// stamped nor removed.
 			root, ids[i] = dirs[i].root, dirs[i].id
 			slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(dirs[i].id)), slog.String("dir", dirs[i].root))
 		default:
-			return errors.Errorf("%s: unexpected type. expected: %q, actual: %q", s.Name, knownSourceTypes, s.Type)
+			return errors.Errorf("%s: unexpected type %q", s.Name, s.Type)
 		}
 
 		start := time.Now()
@@ -286,22 +287,22 @@ func Build(lockPath string, opts ...Option) error {
 }
 
 // readLock reads and validates the lock at path, or from stdin for "-".
-func readLock(path string) (Lock, error) {
+func readLock(path string) (dbLock.Lock, error) {
 	if path == "-" {
-		l, err := ReadLock(os.Stdin)
+		l, err := dbLock.Read(os.Stdin)
 		if err != nil {
-			return Lock{}, errors.Wrap(err, "read stdin")
+			return dbLock.Lock{}, errors.Wrap(err, "read stdin")
 		}
 		return l, nil
 	}
 	f, err := os.Open(path)
 	if err != nil {
-		return Lock{}, errors.Wrapf(err, "open %s", path)
+		return dbLock.Lock{}, errors.Wrapf(err, "open %s", path)
 	}
 	defer f.Close()
-	l, err := ReadLock(f)
+	l, err := dbLock.Read(f)
 	if err != nil {
-		return Lock{}, errors.Wrapf(err, "read %s", path)
+		return dbLock.Lock{}, errors.Wrapf(err, "read %s", path)
 	}
 	return l, nil
 }
@@ -316,7 +317,7 @@ func readLock(path string) (Lock, error) {
 // commit out only as part of a pull. A commit that is not in the dotgit
 // already fails the pull, so only one that is there but off the branch
 // costs a tree write.
-func checkout(workdir, name string, d Dotgit) (string, sourceTypes.SourceID, string, error) {
+func checkout(workdir, name string, d dbLock.Dotgit) (string, sourceTypes.SourceID, string, error) {
 	ref, err := remote.NewRepository(d.Repository)
 	if err != nil {
 		return "", "", "", errors.Wrapf(err, "parse %s", d.Repository)
@@ -379,7 +380,7 @@ type dirSource struct {
 // it followed, so that the paths in a lock name the same directories however
 // the lock is reached; for "-", from the current directory. The path is not
 // cleaned lexically, so "alias/../x" follows alias, as the kernel does.
-func resolveDirs(lockPath string, lock Lock) (map[int]dirSource, error) {
+func resolveDirs(lockPath string, lock dbLock.Lock) (map[int]dirSource, error) {
 	var (
 		base     string
 		resolved bool
@@ -387,7 +388,7 @@ func resolveDirs(lockPath string, lock Lock) (map[int]dirSource, error) {
 	dirs := make(map[int]dirSource)
 	names := make(map[sourceTypes.SourceID]string)
 	for i, s := range lock.Sources {
-		if s.Type != SourceTypeDir {
+		if s.Type != dbLock.SourceTypeDir {
 			continue
 		}
 		path := s.Dir.Path
@@ -493,7 +494,7 @@ func stampDataSource(path, commit string, date time.Time) (sourceTypes.SourceID,
 // that a dotgit without a commit is checked too: every source is there under
 // the ID its datasource.json declared (ids, in lock order), a dotgit at its
 // commit, and nothing else is.
-func verify(options *options, dbpath string, lock Lock, ids []sourceTypes.SourceID) error {
+func verify(options *options, dbpath string, lock dbLock.Lock, ids []sourceTypes.SourceID) error {
 	s, err := (&session.Config{
 		Type:    options.dbtype,
 		Path:    dbpath,
@@ -529,7 +530,7 @@ func verify(options *options, dbpath string, lock Lock, ids []sourceTypes.Source
 		if !ok {
 			return errors.Errorf("%s: datasource %q is not in the db", src.Name, id)
 		}
-		if src.Type != SourceTypeDotgit {
+		if src.Type != dbLock.SourceTypeDotgit {
 			continue
 		}
 		if ds.Extracted == nil || ds.Extracted.Commit != src.Dotgit.Commit {
