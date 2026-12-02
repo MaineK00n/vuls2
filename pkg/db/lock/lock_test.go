@@ -665,6 +665,11 @@ func TestLock_Pinned(t *testing.T) {
 			}},
 			wantErr: `not pinned: beta (a dotgit without a commit), local (type "dir")`,
 		},
+		{
+			name:    "an invalid lock",
+			in:      lock.Lock{},
+			wantErr: "validate lock: sources is empty",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
