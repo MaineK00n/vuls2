@@ -295,16 +295,7 @@ func readLock(path string) (dbLock.Lock, error) {
 		}
 		return l, nil
 	}
-	f, err := os.Open(path)
-	if err != nil {
-		return dbLock.Lock{}, errors.Wrapf(err, "open %s", path)
-	}
-	defer f.Close()
-	l, err := dbLock.Read(f)
-	if err != nil {
-		return dbLock.Lock{}, errors.Wrapf(err, "read %s", path)
-	}
-	return l, nil
+	return dbLock.ReadFile(path)
 }
 
 // checkout pulls the dotgit of the source name into workdir with the tree of
