@@ -127,15 +127,15 @@ func TestLock_Set(t *testing.T) {
 		},
 		{
 			// A run that already moved the source, re-run: nothing to
-			// write, and the expectation it was judged with is moot.
-			name: "already as asked, whatever the expectation",
+			// write, and the commit it was judged at is moot.
+			name: "already as asked, from the commit judged",
 			in: lock.Lock{Sources: []lock.Source{
 				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
 			}},
 			source: "alpha",
 			commit: "0123456789abcdef0123456789abcdef01234567",
 			hold:   lock.HoldSet,
-			expect: lock.Expect{Commit: "89abcdef0123456789abcdef0123456789abcdef", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-other", Branch: "main"},
+			expect: lock.Expect{Commit: "89abcdef0123456789abcdef0123456789abcdef", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly"},
 			want: lock.Lock{Sources: []lock.Source{
 				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
 			}},
@@ -143,6 +143,48 @@ func TestLock_Set(t *testing.T) {
 				Before: lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true},
 				After:  lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true},
 			},
+		},
+		{
+			// Neither commit nor hold changes, so the hold kept is no move.
+			name: "a held source already at the commit, with its hold kept",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
+			}},
+			source: "alpha",
+			commit: "0123456789abcdef0123456789abcdef01234567",
+			hold:   lock.HoldKeep,
+			expect: lock.Expect{Commit: "89abcdef0123456789abcdef0123456789abcdef"},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
+			}},
+			wantChange: lock.Change{
+				Before: lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true},
+				After:  lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true},
+			},
+		},
+		{
+			// Set writes no repository, so a source in another one is not
+			// the source judged, written or not.
+			name: "already as asked, in another repository than the one judged",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha-v2", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  "alpha",
+			commit:  "0123456789abcdef0123456789abcdef01234567",
+			hold:    lock.HoldKeep,
+			expect:  lock.Expect{Commit: "89abcdef0123456789abcdef0123456789abcdef", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha"},
+			wantErr: "alpha names repository ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha-v2, not ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha",
+		},
+		{
+			name: "already as asked, on another branch than the one judged",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
+			}},
+			source:  "alpha",
+			commit:  "0123456789abcdef0123456789abcdef01234567",
+			hold:    lock.HoldSet,
+			expect:  lock.Expect{Branch: "nightly"},
+			wantErr: "alpha is on branch main, not nightly",
 		},
 		{
 			name: "at another commit than the one judged",
@@ -444,6 +486,28 @@ func TestLock_Bump(t *testing.T) {
 				Before: lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"},
 				After:  lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"},
 			},
+		},
+		{
+			// Bump writes no branch, so a held source on another one is not
+			// the source judged, left as it is or not.
+			name: "a held source on another branch than the one judged",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
+			}},
+			source:  "alpha",
+			commit:  "89abcdef0123456789abcdef0123456789abcdef",
+			expect:  lock.Expect{Commit: "0123456789abcdef0123456789abcdef01234567", Branch: "nightly"},
+			wantErr: "alpha is on branch main, not nightly",
+		},
+		{
+			name: "already at the commit, in another repository than the one judged",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha-v2", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			}},
+			source:  "alpha",
+			commit:  "89abcdef0123456789abcdef0123456789abcdef",
+			expect:  lock.Expect{Commit: "0123456789abcdef0123456789abcdef01234567", Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha"},
+			wantErr: "alpha names repository ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha-v2, not ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha",
 		},
 		{
 			name: "a source that follows its branch",

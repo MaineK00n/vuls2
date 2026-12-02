@@ -36,10 +36,15 @@ func (l Lock) Select(names ...string) (Lock, error) {
 	return selected, nil
 }
 
-// Expect is a dotgit source as the caller saw it. Set and Bump write the
-// source only while it still matches: each field that is not empty must
-// equal the source's, so that a write judged against the source as it was is
-// refused once the source has changed.
+// Expect is a dotgit source as the caller judged it. A field left empty
+// expects nothing; one that is set has to equal the source's, so that a
+// write judged against the source as it was is refused once the source has
+// changed:
+//   - Repository and Branch say which source was judged. Set and Bump write
+//     neither, so they are checked whether or not the source is written.
+//   - Commit says where the source was. It is checked only when the source
+//     is to be moved: a source already as asked is left as it is whatever
+//     Commit says, so that a write that went through can be repeated.
 type Expect struct {
 	// Commit is the commit the source is at: the commit a move is from.
 	Commit string
@@ -49,19 +54,26 @@ type Expect struct {
 	Branch string
 }
 
-// check checks d, the dotgit of the source name, against e.
-func (e Expect) check(name string, d Dotgit) error {
-	if e.Commit != "" && d.Commit != e.Commit {
-		if d.Commit == "" {
-			return errors.Errorf("%s follows its branch, not at %s", name, e.Commit)
-		}
-		return errors.Errorf("%s is at %s, not at %s", name, d.Commit, e.Commit)
-	}
+// checkSource checks that d, the dotgit of the source name, names the
+// repository and the branch of e.
+func (e Expect) checkSource(name string, d Dotgit) error {
 	if e.Repository != "" && d.Repository != e.Repository {
 		return errors.Errorf("%s names repository %s, not %s", name, d.Repository, e.Repository)
 	}
 	if e.Branch != "" && d.Branch != e.Branch {
 		return errors.Errorf("%s is on branch %s, not %s", name, d.Branch, e.Branch)
+	}
+	return nil
+}
+
+// checkCommit checks that d, the dotgit of the source name, is at the commit
+// of e.
+func (e Expect) checkCommit(name string, d Dotgit) error {
+	if e.Commit != "" && d.Commit != e.Commit {
+		if d.Commit == "" {
+			return errors.Errorf("%s follows its branch, not at %s", name, e.Commit)
+		}
+		return errors.Errorf("%s is at %s, not at %s", name, d.Commit, e.Commit)
 	}
 	return nil
 }
@@ -95,9 +107,9 @@ func (c Change) Written() bool {
 // Set sets the commit of the dotgit source name, for someone who has judged
 // the commit: it may come before the commit the source is at, and a source
 // that follows its branch is pinned to it. hold says what becomes of the
-// source's hold; a held source is moved only when hold says. A source that is
-// already as asked is left as it is, whatever expect says. Otherwise the
-// source has to match expect.
+// source's hold; a held source is moved only when hold says. The source has
+// to match expect, as Expect says: a source that is already as asked is left
+// as it is, whatever commit expect has.
 //
 // Set does not look at the dotgit: whether the commit is on the source's
 // branch is checked by vuls db build. l is left as it was.
@@ -118,11 +130,14 @@ func (l Lock) Set(name, commit string, hold Hold, expect Expect) (Lock, Change, 
 	default:
 		return Lock{}, Change{}, errors.Errorf("unexpected hold %d", hold)
 	}
+
+	if err := expect.checkSource(name, before); err != nil {
+		return Lock{}, Change{}, err
+	}
 	if after == before {
 		return l, Change{Before: before, After: after}, nil
 	}
-
-	if err := expect.check(name, before); err != nil {
+	if err := expect.checkCommit(name, before); err != nil {
 		return Lock{}, Change{}, err
 	}
 	if before.Hold && hold == HoldKeep {
@@ -136,8 +151,9 @@ func (l Lock) Set(name, commit string, hold Hold, expect Expect) (Lock, Change, 
 // lock, such as a job that moves each source to the commit its extract made.
 // A held source is left as it is, as its hold asks, and so is a source
 // already at the commit; neither is an error. A source that follows its
-// branch has no commit to move, and is refused. Otherwise the source has to
-// match expect.
+// branch has no commit to move, and is refused. The source has to match
+// expect, as Expect says: a source left as it is may be at another commit
+// than expect has.
 //
 // Bump does not look at the dotgit: that the commit is on the source's
 // branch and comes after the commit the source is at is for the caller to
@@ -148,14 +164,16 @@ func (l Lock) Bump(name, commit string, expect Expect) (Lock, Change, error) {
 		return Lock{}, Change{}, err
 	}
 
+	if err := expect.checkSource(name, before); err != nil {
+		return Lock{}, Change{}, err
+	}
 	if before.Commit == "" {
 		return Lock{}, Change{}, errors.Errorf("%s follows its branch: it has no commit to move", name)
 	}
 	if before.Hold || before.Commit == commit {
 		return l, Change{Before: before, After: before}, nil
 	}
-
-	if err := expect.check(name, before); err != nil {
+	if err := expect.checkCommit(name, before); err != nil {
 		return Lock{}, Change{}, err
 	}
 
