@@ -43,8 +43,9 @@ func (l Lock) Select(names ...string) (Lock, error) {
 //   - Repository and Branch say which source was judged. Set and Bump write
 //     neither, so they are checked whether or not the source is written.
 //   - Commit says where the source was. It is checked only when the source
-//     is to be moved: a source already as asked is left as it is whatever
-//     Commit says, so that a write that went through can be repeated.
+//     is to be changed (moved, held or released): a source already as asked
+//     is left as it is whatever Commit says, so that a write that went
+//     through can be repeated.
 type Expect struct {
 	// Commit is the commit the source is at: the commit a move is from.
 	Commit string
