@@ -17,13 +17,14 @@ func NewCmd() *cobra.Command {
 		Long: heredoc.Doc(`
 		Read and change a lock file, the recipe vuls db build builds a db from
 		(see vuls db build --help for the format). Every command reads the
-		lock ("-" reads stdin) and checks it as vuls db build does before it
-		pulls anything. A command that prints or writes a lock does so in one
-		form: two-space indented, one member per line, so that changing one
-		source changes only its own lines.
+		lock ("-" reads stdin) and checks its format as vuls db build does
+		when it reads one. A command that prints or writes a lock does so in
+		one form: two-space indented, one member per line, so that changing
+		one source changes only its own lines.
 
-		Nothing here looks at a registry or a dotgit: whether a commit is on
-		its source's branch is checked by vuls db build.
+		Nothing here looks at a registry, a dotgit or a dir: whether a commit
+		is on its source's branch, and whether a dir holds a data source, are
+		checked by vuls db build.
 		`),
 	}
 
@@ -41,6 +42,9 @@ func newShowCmd() *cobra.Command {
 		Long: heredoc.Doc(`
 		Print the lock. With names, print a lock of those sources only, in
 		the order of the lock: a lock for vuls db build to build them alone.
+		Read from stdin (vuls db build -), the lock has no directory of its
+		own, so a relative path of a dir is then taken from the current
+		directory.
 		`),
 		Example: heredoc.Doc(`
 		$ vuls db lock show db-nightly.lock.json
@@ -76,13 +80,25 @@ type expectFlags struct {
 }
 
 func (f *expectFlags) add(cmd *cobra.Command) {
-	cmd.Flags().StringVarP(&f.from, "from", "", "", "write only while the source is at this commit (40 hex)")
-	cmd.Flags().StringVarP(&f.ifRepository, "if-repository", "", "", "write only while the source's dotgit names this repository")
-	cmd.Flags().StringVarP(&f.ifBranch, "if-branch", "", "", "write only while the source's dotgit names this branch")
+	cmd.Flags().StringVarP(&f.from, "from", "", "", "the commit (40 hex) the source was judged at: a move from another commit is refused")
+	cmd.Flags().StringVarP(&f.ifRepository, "if-repository", "", "", "the repository the source was judged in: a source in another is refused")
+	cmd.Flags().StringVarP(&f.ifBranch, "if-branch", "", "", "the branch the source was judged on: a source on another is refused")
 }
 
-func (f expectFlags) expect() db.Expect {
-	return db.Expect{Commit: f.from, Repository: f.ifRepository, Branch: f.ifBranch}
+// expect returns the source as the flags of cmd take it. A flag given empty
+// is refused: an empty variable is more likely than a wish to expect
+// nothing, which leaving the flag out says.
+func (f expectFlags) expect(cmd *cobra.Command) (db.Expect, error) {
+	for _, flag := range []struct{ name, value string }{
+		{name: "from", value: f.from},
+		{name: "if-repository", value: f.ifRepository},
+		{name: "if-branch", value: f.ifBranch},
+	} {
+		if cmd.Flags().Changed(flag.name) && flag.value == "" {
+			return db.Expect{}, errors.Errorf("--%s is empty: leave it out to expect nothing", flag.name)
+		}
+	}
+	return db.Expect{Commit: f.from, Repository: f.ifRepository, Branch: f.ifBranch}, nil
 }
 
 func newSetCmd() *cobra.Command {
@@ -102,9 +118,12 @@ func newSetCmd() *cobra.Command {
 		or written over the lock file with -w.
 
 		--from, --if-repository and --if-branch take the source as it was
-		judged: the commit is set only while the source still has that
-		commit, repository and branch. A source that already is as asked is
-		left as it is, whatever they say.
+		judged, and refuse it once it has changed: a source in another
+		repository or on another branch is refused, written or not, and a
+		source to be moved has to be at the commit --from names. A source
+		already as asked is left as it is whatever --from says, so that a run
+		that went through can be run again. A flag given empty is refused:
+		leave it out to expect nothing.
 
 		--hold holds the source at <commit>: whatever maintains the lock
 		leaves a held source alone (vuls db lock bump does). --hold=false
@@ -128,21 +147,26 @@ func newSetCmd() *cobra.Command {
 				}
 			}
 
+			expect, err := options.expect.expect(cmd)
+			if err != nil {
+				return errors.Wrap(err, "db lock set")
+			}
+
 			l, err := read(cmd, args[0])
 			if err != nil {
 				return errors.Wrap(err, "db lock set")
 			}
-			l, c, err := l.Set(args[1], args[2], hold, options.expect.expect())
+			l, c, err := l.Set(args[1], args[2], hold, expect)
 			if err != nil {
+				return errors.Wrap(err, "db lock set")
+			}
+			if err := output(cmd, args[0], options.write, l, c); err != nil {
 				return errors.Wrap(err, "db lock set")
 			}
 			if c.Written() {
 				slog.Info("Set", slog.String("name", args[1]), slog.String("from", c.Before.Commit), slog.String("to", c.After.Commit), slog.Bool("hold", c.After.Hold))
 			} else {
 				slog.Info("Unchanged", slog.String("name", args[1]), slog.String("commit", c.Before.Commit), slog.Bool("hold", c.Before.Hold))
-			}
-			if err := output(cmd, args[0], options.write, l, c); err != nil {
-				return errors.Wrap(err, "db lock set")
 			}
 			return nil
 		},
@@ -176,7 +200,9 @@ func newBumpCmd() *cobra.Command {
 		commit to move, and is refused.
 
 		--from, --if-repository and --if-branch take the source as it was
-		judged, as for vuls db lock set.
+		judged, as for vuls db lock set: a source left as it is may be at
+		another commit than --from names, but not in another repository or
+		on another branch.
 
 		That <commit> comes after the commit the source is at is for the
 		caller to check.
@@ -190,12 +216,20 @@ func newBumpCmd() *cobra.Command {
 				return errors.New("db lock bump: -w writes over the lock file, and stdin is none")
 			}
 
+			expect, err := options.expect.expect(cmd)
+			if err != nil {
+				return errors.Wrap(err, "db lock bump")
+			}
+
 			l, err := read(cmd, args[0])
 			if err != nil {
 				return errors.Wrap(err, "db lock bump")
 			}
-			l, c, err := l.Bump(args[1], args[2], options.expect.expect())
+			l, c, err := l.Bump(args[1], args[2], expect)
 			if err != nil {
+				return errors.Wrap(err, "db lock bump")
+			}
+			if err := output(cmd, args[0], options.write, l, c); err != nil {
 				return errors.Wrap(err, "db lock bump")
 			}
 			switch {
@@ -205,9 +239,6 @@ func newBumpCmd() *cobra.Command {
 				slog.Warn("Held, left as it is", slog.String("name", args[1]), slog.String("commit", c.Before.Commit))
 			default:
 				slog.Info("Unchanged", slog.String("name", args[1]), slog.String("commit", c.Before.Commit))
-			}
-			if err := output(cmd, args[0], options.write, l, c); err != nil {
-				return errors.Wrap(err, "db lock bump")
 			}
 			return nil
 		},
@@ -228,8 +259,10 @@ func newVerifyCmd() *cobra.Command {
 		Use:   "verify <lock file>",
 		Short: "check a lock",
 		Long: heredoc.Doc(`
-		Check the lock as vuls db build does before it pulls anything: its
-		members, and each source's name, type and the object its type names.
+		Check the format of the lock as vuls db build does when it reads one:
+		its members, and each source's name, type and the object its type
+		names. Whether each commit is on its branch and each dir holds a data
+		source is left to vuls db build.
 
 		With --pinned, also check that every source is a dotgit with a
 		commit: a lock that builds the same db again for as long as each
