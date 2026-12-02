@@ -1,4 +1,6 @@
-package build
+// Package lock is the format of the lock file that vuls db build builds a db
+// from.
+package lock
 
 import (
 	"encoding/json/v2"
@@ -120,9 +122,9 @@ func validBranchName(name string) bool {
 	return true
 }
 
-// ReadLock parses and validates a lock. Unknown members are rejected so a
+// Read parses and validates a lock. Unknown members are rejected so a
 // typo in a hand-edited lock fails here rather than being silently ignored.
-func ReadLock(r io.Reader) (Lock, error) {
+func Read(r io.Reader) (Lock, error) {
 	var l Lock
 	if err := json.UnmarshalRead(r, &l, json.RejectUnknownMembers(true)); err != nil {
 		return Lock{}, errors.Wrap(err, "unmarshal lock")
