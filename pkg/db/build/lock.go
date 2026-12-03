@@ -11,7 +11,8 @@ import (
 )
 
 // Lock is the recipe a vuls db is built from: every data source in the db and
-// where its data comes from, such as an extracted dotgit pinned to one commit.
+// where its data comes from, such as an extracted dotgit pinned to one commit
+// or a local directory.
 // The sources are added in the order listed, which the db reflects: a
 // vulnerability root lists its sources in the order they were added.
 //
@@ -30,7 +31,13 @@ const (
 	// SourceTypeDotgit is a source whose data is an extracted dotgit in an
 	// OCI registry, read from Source.Dotgit.
 	SourceTypeDotgit SourceType = "dotgit"
+	// SourceTypeDir is a source whose data is a local directory, read from
+	// Source.Dir.
+	SourceTypeDir SourceType = "dir"
 )
+
+// knownSourceTypes lists the types a lock may name, for error messages.
+var knownSourceTypes = []SourceType{SourceTypeDotgit, SourceTypeDir}
 
 // Source is one data source of a Lock. Type names the object the build reads
 // for it.
@@ -42,6 +49,8 @@ type Source struct {
 	Type SourceType `json:"type"`
 	// Dotgit is where a source of type "dotgit" comes from.
 	Dotgit *Dotgit `json:"dotgit,omitzero"`
+	// Dir is where a source of type "dir" comes from.
+	Dir *Dir `json:"dir,omitzero"`
 }
 
 // Dotgit is a source's extracted dotgit: pulled from an OCI registry and
@@ -67,6 +76,20 @@ type Dotgit struct {
 	// other. It is part of the format so that a lock carrying it is not
 	// refused for an unknown member.
 	Hold bool `json:"hold,omitzero"`
+}
+
+// Dir is a source's local directory, laid out as the tree of an extracted
+// repository (datasource.json at its root, the data under data/) and added as
+// it is: for example a data source being considered, which has no extracted
+// repository yet. The build neither pulls nor changes it, and whether it is a
+// git work tree makes no difference: the files on disk are added, uncommitted
+// changes included. Nothing pins what it holds, so a lock with a dir source
+// does not by itself build the same db again.
+type Dir struct {
+	// Path is the directory. A relative path is taken from the directory the
+	// lock file is in (a symlink to the lock is followed), or from the
+	// current directory for a lock read from stdin.
+	Path string `json:"path"`
 }
 
 var commitRegexp = regexp.MustCompile(`^[0-9a-f]{40}$`)
@@ -113,7 +136,9 @@ func ReadLock(r io.Reader) (Lock, error) {
 // Validate checks that the lock can be built from: at least one source, each
 // with a unique name and a known type, and the object that type names. For a
 // dotgit: a unique repository with a tag, a branch, and either a full commit
-// SHA or no commit (and then no hold).
+// SHA or no commit (and then no hold). For a dir: a path. Only the object the
+// type names is checked; whether a dir's directory is there is checked by the
+// build, before anything is pulled.
 func (l Lock) Validate() error {
 	if len(l.Sources) == 0 {
 		return errors.New("sources is empty")
@@ -141,10 +166,17 @@ func (l Lock) Validate() error {
 				return errors.Errorf("sources[%d] (%s): dotgit: duplicate repository %q", i, s.Name, s.Dotgit.Repository)
 			}
 			repositories[s.Dotgit.Repository] = struct{}{}
+		case SourceTypeDir:
+			if s.Dir == nil {
+				return errors.Errorf("sources[%d] (%s): type %q without a %q object", i, s.Name, s.Type, "dir")
+			}
+			if s.Dir.Path == "" {
+				return errors.Errorf("sources[%d] (%s): dir: path is empty", i, s.Name)
+			}
 		case "":
 			return errors.Errorf("sources[%d] (%s): type is empty", i, s.Name)
 		default:
-			return errors.Errorf("sources[%d] (%s): unexpected type. expected: %q, actual: %q", i, s.Name, []SourceType{SourceTypeDotgit}, s.Type)
+			return errors.Errorf("sources[%d] (%s): unexpected type. expected: %q, actual: %q", i, s.Name, knownSourceTypes, s.Type)
 		}
 	}
 

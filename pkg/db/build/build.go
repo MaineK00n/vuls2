@@ -98,10 +98,11 @@ func WithDebug(debug bool) Option {
 }
 
 // Build reads the lock at lockPath ("-" reads stdin), initializes a db and
-// adds every source of the lock at its commit, or at the head of its branch
-// for a source without one, one source at a time in lock order: pull the
-// dotgit with the tree of the commit written out, check that the commit
-// belongs to the source's branch, add it and remove it.
+// adds every source of the lock, one source at a time in lock order. A dotgit
+// is added at its commit, or at the head of its branch for one without a
+// commit: pull the dotgit with the tree of the commit written out, check that
+// the commit belongs to the source's branch, add it and remove it. A dir is
+// added from its directory as it is, and left in place.
 // Adding in lock order makes the data in the db the same for the same lock: a
 // vulnerability root lists its sources in the order they were added. The file
 // itself is not the same byte for byte, as LastModified and the page layout
@@ -130,6 +131,13 @@ func Build(lockPath string, opts ...Option) error {
 	lock, err := readLock(lockPath)
 	if err != nil {
 		return errors.Wrap(err, "read lock")
+	}
+	// A dir is read where it is, so it is checked now: a missing directory
+	// or datasource.json fails before anything is pulled, not after the
+	// dotgits listed before it.
+	dirs, err := resolveDirs(lockPath, lock)
+	if err != nil {
+		return errors.Wrap(err, "resolve dirs")
 	}
 
 	// The scratch db is renamed to dbpath at the end, so dbpath must name a
@@ -216,13 +224,16 @@ func Build(lockPath string, opts ...Option) error {
 		return errors.Wrap(err, "init db")
 	}
 
-	// built is the lock with every source at the commit it was built at,
-	// which a source without a commit learns from its pull. The db is
-	// verified against it.
+	// built is the lock with every dotgit at the commit it was built at,
+	// which a dotgit without a commit learns from its pull. A dir is kept as
+	// it is. The db is verified against it.
 	built := Lock{Sources: slices.Clone(lock.Sources)}
 	ids := make([]sourceTypes.SourceID, len(lock.Sources))
 	for i, s := range lock.Sources {
-		var root string
+		var (
+			root   string
+			remove bool
+		)
 		switch s.Type {
 		case SourceTypeDotgit:
 			r, id, commit, err := checkout(workdir, s.Name, *s.Dotgit)
@@ -230,25 +241,34 @@ func Build(lockPath string, opts ...Option) error {
 				return errors.Wrapf(err, "checkout %s", s.Name)
 			}
 			root, ids[i] = r, id
+			// The tree is this build's, written out under the work
+			// directory: removed before the next pull, so that one dotgit
+			// and one tree are on disk at a time.
+			remove = true
 			// A copy, so that the lock read keeps its own dotgit.
 			d := *s.Dotgit
 			d.Commit = commit
 			built.Sources[i].Dotgit = &d
+			slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(id)), slog.String("commit", commit))
+		case SourceTypeDir:
+			// The directory is the caller's: added as it is, and neither
+			// stamped nor removed.
+			root, ids[i] = dirs[i].root, dirs[i].id
+			slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(dirs[i].id)), slog.String("dir", dirs[i].root))
 		default:
-			return errors.Errorf("%s: unexpected type. expected: %q, actual: %q", s.Name, []SourceType{SourceTypeDotgit}, s.Type)
+			return errors.Errorf("%s: unexpected type. expected: %q, actual: %q", s.Name, knownSourceTypes, s.Type)
 		}
 
-		slog.Info("Add", slog.String("name", s.Name), slog.String("id", string(ids[i])), slog.String("commit", built.Sources[i].Dotgit.Commit))
 		start := time.Now()
 		if err := dbAdd.Add(root, dbAdd.WithDBType(options.dbtype), dbAdd.WithDBPath(target), dbAdd.WithStorageOptions(options.storageopts), dbAdd.WithDebug(options.debug)); err != nil {
 			return errors.Wrapf(err, "add %s", s.Name)
 		}
 		slog.Info("Added", slog.String("name", s.Name), slog.Duration("elapsed", time.Since(start).Round(time.Millisecond)))
 
-		// Removed before the next pull: one dotgit and one tree are on disk
-		// at a time.
-		if err := os.RemoveAll(root); err != nil {
-			return errors.Wrapf(err, "remove %s", root)
+		if remove {
+			if err := os.RemoveAll(root); err != nil {
+				return errors.Wrapf(err, "remove %s", root)
+			}
 		}
 	}
 
@@ -340,20 +360,111 @@ func checkout(workdir, name string, d Dotgit) (string, sourceTypes.SourceID, str
 	return root, id, commit, nil
 }
 
+// dirSource is a dir source as the build reads it: its directory, resolved,
+// and the id its datasource.json declares.
+type dirSource struct {
+	root string
+	id   sourceTypes.SourceID
+}
+
+// resolveDirs resolves the directory of every dir source of lock, keyed by its
+// index in lock.Sources, and reads the id its datasource.json declares; two
+// dirs with one id are refused here rather than at the second one's add. A
+// relative path is taken from the directory the lock file is in, a symlink to
+// it followed, so that the paths in a lock name the same directories however
+// the lock is reached; for "-", from the current directory. The path is not
+// cleaned lexically, so "alias/../x" follows alias, as the kernel does.
+func resolveDirs(lockPath string, lock Lock) (map[int]dirSource, error) {
+	var (
+		base     string
+		resolved bool
+	)
+	dirs := make(map[int]dirSource)
+	names := make(map[sourceTypes.SourceID]string)
+	for i, s := range lock.Sources {
+		if s.Type != SourceTypeDir {
+			continue
+		}
+		path := s.Dir.Path
+		if !filepath.IsAbs(path) {
+			if !resolved && lockPath != "-" {
+				p, err := filepath.EvalSymlinks(lockPath)
+				if err != nil {
+					return nil, errors.Wrapf(err, "resolve %s", lockPath)
+				}
+				base = fmt.Sprintf("%s%c", filepath.Dir(p), filepath.Separator)
+			}
+			resolved = true
+			path = base + path
+		}
+		root, err := realDir(path)
+		if err != nil {
+			return nil, errors.Wrapf(err, "%s: dir %s", s.Name, s.Dir.Path)
+		}
+		fi, err := os.Stat(root)
+		if err != nil {
+			return nil, errors.Wrapf(err, "%s: stat %s", s.Name, root)
+		}
+		if !fi.IsDir() {
+			return nil, errors.Errorf("%s: dir %s is not a directory", s.Name, s.Dir.Path)
+		}
+		ds, err := readDataSource(filepath.Join(root, "datasource.json"))
+		if err != nil {
+			return nil, errors.Wrapf(err, "%s: dir %s", s.Name, s.Dir.Path)
+		}
+		if prev, ok := names[ds.ID]; ok {
+			return nil, errors.Errorf("dirs of %s and %s both have datasource id %q", prev, s.Name, ds.ID)
+		}
+		names[ds.ID] = s.Name
+		dirs[i] = dirSource{root: root, id: ds.ID}
+	}
+	return dirs, nil
+}
+
+// realDir returns dir as an absolute path with every symlink resolved, as the
+// kernel resolves it: EvalSymlinks resolves each symlink before the ".." after
+// it, so "alias/.." is the parent of where alias points, not ".". A relative
+// dir is put after the working directory by hand, as filepath.Abs and Join
+// clean "wd/../x" lexically: the working directory may be named through a
+// symlink (Getwd returns $PWD), and the kernel takes ".." from where it is.
+func realDir(dir string) (string, error) {
+	if !filepath.IsAbs(dir) {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", errors.Wrap(err, "getwd")
+		}
+		dir = fmt.Sprintf("%s%c%s", wd, filepath.Separator, dir)
+	}
+	resolved, err := filepath.EvalSymlinks(dir)
+	if err != nil {
+		return "", errors.Wrapf(err, "resolve %s", dir)
+	}
+	return resolved, nil
+}
+
+// readDataSource reads a datasource.json, which must declare an id.
+func readDataSource(path string) (datasourceTypes.DataSource, error) {
+	bs, err := os.ReadFile(path)
+	if err != nil {
+		return datasourceTypes.DataSource{}, errors.Wrapf(err, "read %s", path)
+	}
+	var ds datasourceTypes.DataSource
+	if err := json.Unmarshal(bs, &ds); err != nil {
+		return datasourceTypes.DataSource{}, errors.Wrapf(err, "unmarshal %s", path)
+	}
+	if ds.ID == "" {
+		return datasourceTypes.DataSource{}, errors.Errorf("%s: id is empty", path)
+	}
+	return ds, nil
+}
+
 // stampDataSource records the checked-out commit and its date as the
 // extracted repository of datasource.json, and returns the source ID. This
 // is what the previous Makefile-driven build did with jq before vuls db add.
 func stampDataSource(path, commit string, date time.Time) (sourceTypes.SourceID, error) {
-	bs, err := os.ReadFile(path)
+	ds, err := readDataSource(path)
 	if err != nil {
-		return "", errors.Wrapf(err, "read %s", path)
-	}
-	var ds datasourceTypes.DataSource
-	if err := json.Unmarshal(bs, &ds); err != nil {
-		return "", errors.Wrapf(err, "unmarshal %s", path)
-	}
-	if ds.ID == "" {
-		return "", errors.Errorf("%s: id is empty", path)
+		return "", err
 	}
 	if ds.Extracted == nil {
 		ds.Extracted = &repositoryTypes.Repository{}

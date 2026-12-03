@@ -44,30 +44,46 @@ func NewCmd() *cobra.Command {
 		      "dotgit": {
 		        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker",
 		        "branch": "main",
-		        "commit": "<40 hex>"}}
+		        "commit": "<40 hex>"}},
+		     {"name": "new-source",
+		      "type": "dir",
+		      "dir": {"path": "./extracted/new-source"}}
 		   ]}
 
-		The only type is "dotgit": the extracted dotgit in "dotgit", pinned to
-		one commit of its branch or following the branch. Each source names
-		its own branch, so one db can take a source from main and the others
-		from nightly. A dotgit without "commit" follows its branch: it is
-		built at the head of the branch in the dotgit pulled, so the same
-		lock can build different data at different times. The commit it was
-		built at is logged and recorded in the db, as a pinned one is.
+		The build reads only the object the type names. The types are
+		"dotgit" and "dir".
+
+		A "dotgit" is the extracted dotgit in "dotgit", pinned to one commit
+		of its branch or following the branch. Each source names its own
+		branch, so one db can take a source from main and the others from
+		nightly. A dotgit without "commit" follows its branch: it is built at
+		the head of the branch in the dotgit pulled, so the same lock can
+		build different data at different times. The commit it was built at
+		is logged and recorded in the db, as a pinned one is.
 
 		A dotgit with a commit may also carry "hold": true. It tells whatever
 		maintains the lock not to move that commit; the build does not read
 		it.
 
+		A "dir" is a local directory laid out as the tree of an extracted
+		repository (datasource.json at its root), such as a data source being
+		considered that has no extracted repository yet. A relative path is
+		taken from the directory the lock file is in, a symlink to it
+		followed (from the current directory for "-"). The directory is added
+		as it is, git work tree or not, and is neither changed nor removed.
+		Nothing pins what it holds, so a lock with a dir does not by itself
+		build the same db again.
+
 		Sources are built one at a time, in lock order: each dotgit is pulled
 		from its repository with the tree of its commit written out (the
 		commit must belong to its branch), stamped into datasource.json,
 		added, and removed before the next one, so one dotgit and one tree
-		are on disk at a time. The db is written to a scratch file and
-		renamed to --dbpath only after every source has been added and
-		verified, so a build that fails with an error leaves nothing behind
-		(one killed by a signal may leave its work directory and scratch
-		file). --dbpath must not exist already.
+		are on disk at a time. Every dir is checked (the directory and its
+		datasource.json) before anything is pulled. The db is written to a
+		scratch file and renamed to --dbpath only after every source has been
+		added and verified, so a build that fails with an error leaves
+		nothing behind (one killed by a signal may leave its work directory
+		and scratch file). --dbpath must not exist already.
 		`),
 		Example: heredoc.Doc(`
 		$ vuls db build db-nightly.lock.json --dbpath ./vuls.db
