@@ -169,6 +169,43 @@ func TestNewCmd(t *testing.T) {
 			wantErr:  `invalid argument "" for "--commit" flag: empty: leave the flag out to follow the branch`,
 		},
 		{
+			// Given empty or false, a flag has no value to show it was
+			// given: it is refused on its presence.
+			name:     "add refuses --repository for a dir, given empty",
+			args:     []string{"add", "LOCK", "local", "--type", "dir", "--path", "./extracted/local", "--repository=", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "if any flags in the group [path repository] are set none of the others can be; [path repository] were all set",
+		},
+		{
+			name:     "add refuses --branch for a dir",
+			args:     []string{"add", "LOCK", "local", "--type", "dir", "--path", "./extracted/local", "--branch", "nightly", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "if any flags in the group [path branch] are set none of the others can be; [branch path] were all set",
+		},
+		{
+			name:     "add refuses --commit for a dir",
+			args:     []string{"add", "LOCK", "local", "--type", "dir", "--path", "./extracted/local", "--commit", "89abcdef0123456789abcdef0123456789abcdef", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "if any flags in the group [path commit] are set none of the others can be; [commit path] were all set",
+		},
+		{
+			name:     "add refuses --hold=false for a dir",
+			args:     []string{"add", "LOCK", "local", "--type", "dir", "--path", "./extracted/local", "--hold=false", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "if any flags in the group [path hold] are set none of the others can be; [hold path] were all set",
+		},
+		{
+			name:     "add refuses --path for a dotgit, given empty",
+			args:     []string{"add", "LOCK", "beta", "--repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", "--branch", "nightly", "--path=", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "if any flags in the group [path branch] are set none of the others can be; [branch path] were all set",
+		},
+		{
 			name:     "add names itself in its error",
 			args:     []string{"add", "LOCK", "alpha", "--repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha-2", "--branch", "nightly", "-w"},
 			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
