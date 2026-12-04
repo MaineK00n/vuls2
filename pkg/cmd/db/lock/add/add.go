@@ -79,6 +79,11 @@ func NewCmd() *cobra.Command {
 	cmd.Flags().BoolVarP(&options.hold, "hold", "", options.hold, "dotgit: hold the source at --commit")
 	cmd.Flags().StringVarP(&options.path, "path", "", options.path, "dir: the directory, a relative path taken from the directory the lock file is in (the current directory for \"-\")")
 	cmd.Flags().BoolVarP(&options.write, "write", "w", options.write, "write the lock over the lock file instead of printing it")
+	// A flag given empty or false has no value to tell that it was given:
+	// refuse it with a flag of the other type on its presence.
+	for _, f := range []string{"repository", "branch", "commit", "hold"} {
+		cmd.MarkFlagsMutuallyExclusive("path", f)
+	}
 
 	return cmd
 }
