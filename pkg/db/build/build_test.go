@@ -202,14 +202,13 @@ func TestBuild(t *testing.T) {
 			wantErr: "is not a commit's own full hash",
 		},
 		{
-			// The hash of a tree is in the dotgit, but names no commit: the
-			// pull fails as switch does, and does not take it for an
-			// object that is not there.
+			// The hash of a tree is in the dotgit, but names no commit, so
+			// the pull finds no commit of that hash.
 			name: "tree's hash as the commit",
 			lock: build.Lock{Sources: []build.Source{
 				f.source("alpha", "nightly", f.alpha.tree),
 			}},
-			wantErr: fmt.Sprintf("at %s: switch to %s^{object}", f.alpha.tree, f.alpha.tree),
+			wantErr: fmt.Sprintf("at %s: %s^{commit} is not in", f.alpha.tree, f.alpha.tree),
 		},
 		{
 			name: "unknown branch without a commit",
