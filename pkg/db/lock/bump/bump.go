@@ -127,7 +127,7 @@ func Bump(lockPath, name, commit string, opts ...Option) error {
 	if err != nil {
 		return err
 	}
-	if err := util.Output(lockPath, l, c, options.write, options.stdout); err != nil {
+	if err := util.OutputChange(lockPath, l, c, options.write, options.stdout); err != nil {
 		return err
 	}
 
