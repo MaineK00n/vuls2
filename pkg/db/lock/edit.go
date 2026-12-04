@@ -39,15 +39,20 @@ func (l Lock) Select(names ...string) (Lock, error) {
 // Add adds s to l, before the first source whose name sorts after s's, so
 // that a lock in name order stays in name order: where s goes matters, as
 // the db lists a vulnerability's sources in the order of the lock. A source
-// with the name of s is refused, and so is a lock with s added that does not
-// validate, such as one where two dotgits name the same repository. l is
-// left as it was.
+// whose name, or for a dotgit whose repository, l has already is refused,
+// and so is a lock with s added that does not validate otherwise. l is left
+// as it was.
 func (l Lock) Add(s Source) (Lock, error) {
 	if err := l.Validate(); err != nil {
 		return Lock{}, errors.Wrap(err, "validate lock")
 	}
-	if slices.ContainsFunc(l.Sources, func(t Source) bool { return t.Name == s.Name }) {
-		return Lock{}, errors.Errorf("a source named %q already exists", s.Name)
+	for _, t := range l.Sources {
+		if t.Name == s.Name {
+			return Lock{}, errors.Errorf("a source named %q already exists", s.Name)
+		}
+		if s.Type == SourceTypeDotgit && s.Dotgit != nil && t.Type == SourceTypeDotgit && t.Dotgit.Repository == s.Dotgit.Repository {
+			return Lock{}, errors.Errorf("%s already names repository %s", t.Name, s.Dotgit.Repository)
+		}
 	}
 
 	i := slices.IndexFunc(l.Sources, func(t Source) bool { return t.Name > s.Name })

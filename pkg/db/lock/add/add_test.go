@@ -165,12 +165,12 @@ func TestAdd(t *testing.T) {
 			wantLog: "level=INFO msg=Added name=beta type=dotgit repository=ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta branch=main commit=\"\" hold=false\n",
 		},
 		{
-			name:     "refuses a path for a dotgit",
-			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
-			lockPath: "LOCK",
+			// Refused before stdin is read: it does not even hold a lock.
+			name:     "refuses a path for a dotgit, before reading the lock",
+			lockPath: "-",
 			source:   "beta",
-			opts:     []add.Option{add.WithRepository("ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta"), add.WithBranch("nightly"), add.WithPath("./extracted/beta"), add.WithWrite(true)},
-			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			stdin:    "",
+			opts:     []add.Option{add.WithRepository("ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta"), add.WithBranch("nightly"), add.WithPath("./extracted/beta")},
 			wantErr:  "a dotgit source has no path",
 		},
 		{
@@ -183,13 +183,13 @@ func TestAdd(t *testing.T) {
 			wantErr:  "a dir source has no repository, branch, commit, hold",
 		},
 		{
-			name:     "refuses a type that is neither",
-			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
-			lockPath: "LOCK",
+			// Refused before stdin is read: it does not even hold a lock.
+			name:     "refuses a type that is neither, before reading the lock",
+			lockPath: "-",
 			source:   "beta",
-			opts:     []add.Option{add.WithSourceType(lock.SourceType("git")), add.WithRepository("ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta"), add.WithBranch("nightly"), add.WithWrite(true)},
-			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
-			wantErr:  `validate lock with "beta" added: sources[1] (beta): unexpected type. expected: ["dotgit" "dir"], actual: "git"`,
+			stdin:    "",
+			opts:     []add.Option{add.WithSourceType(lock.SourceType("git")), add.WithRepository("ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta"), add.WithBranch("nightly")},
+			wantErr:  `unexpected type. expected: ["dotgit" "dir"], actual: "git"`,
 		},
 		{
 			name:     "refuses a name the lock has",
