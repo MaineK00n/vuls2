@@ -44,12 +44,14 @@ func NewCmd() *cobra.Command {
 		--commit, which has to be on --branch; without --commit, it follows
 		its branch. --hold holds it at --commit: whatever maintains the lock
 		leaves a held source alone (vuls db lock bump does). A dir source
-		(--type dir) is the directory --path, a relative path taken from the
-		directory of the lock file.
+		(--type dir) is the directory --path. A relative path is taken from
+		the directory the lock file is in (from the current directory for
+		"-"), as vuls db build takes it.
 
-		A flag of the other type is refused, and so is --commit given empty:
-		leave it out to follow the branch. A source is refused if the lock
-		has its name already, or for a dotgit, its repository.
+		Another type, or a flag of the other type, is refused, and so is
+		--commit given empty: leave it out to follow the branch. A source is
+		refused if the lock has its name already, or for a dotgit, its
+		repository.
 		`),
 		Example: heredoc.Doc(`
 		$ vuls db lock add db-nightly.lock.json alma-errata --repository ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata --branch nightly --commit <commit> -w
@@ -72,10 +74,10 @@ func NewCmd() *cobra.Command {
 
 	cmd.Flags().StringVarP(&options.sourceType, "type", "", options.sourceType, "the type of the source: dotgit or dir")
 	cmd.Flags().StringVarP(&options.repository, "repository", "", options.repository, "dotgit: the OCI reference, with a tag, the dotgit is pulled from")
-	cmd.Flags().StringVarP(&options.branch, "branch", "", options.branch, "dotgit: the branch the commit has to be on")
+	cmd.Flags().StringVarP(&options.branch, "branch", "", options.branch, "dotgit: the branch the commit has to be on, or the source follows without --commit")
 	cmd.Flags().VarP(&options.commit, "commit", "", "dotgit: the commit (40 hex) the dotgit is checked out at; without it, the source follows its branch")
 	cmd.Flags().BoolVarP(&options.hold, "hold", "", options.hold, "dotgit: hold the source at --commit")
-	cmd.Flags().StringVarP(&options.path, "path", "", options.path, "dir: the directory, a relative path taken from the directory of the lock file")
+	cmd.Flags().StringVarP(&options.path, "path", "", options.path, "dir: the directory, a relative path taken from the directory the lock file is in (the current directory for \"-\")")
 	cmd.Flags().BoolVarP(&options.write, "write", "w", options.write, "write the lock over the lock file instead of printing it")
 
 	return cmd

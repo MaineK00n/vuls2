@@ -175,14 +175,16 @@ func TestLock_Add(t *testing.T) {
 			}},
 		},
 		{
-			name: "a dotgit that follows its branch",
+			name: "a dotgit that follows its branch, into a lock with a dir",
 			in: lock.Lock{Sources: []lock.Source{
 				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
 			}},
 			source: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main"}},
 			want: lock.Lock{Sources: []lock.Source{
 				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main"}},
+				{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
 			}},
 		},
 		{
@@ -205,14 +207,13 @@ func TestLock_Add(t *testing.T) {
 			wantErr: `a source named "alpha" already exists`,
 		},
 		{
-			// The source after the other is the one refused: here, the
-			// source the lock has.
 			name: "a repository the lock has, under a name that sorts before",
 			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			source:  lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
-			wantErr: `validate lock with "beta" added: sources[1] (gamma): dotgit: duplicate repository "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma"`,
+			wantErr: "gamma already names repository ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma",
 		},
 		{
 			name: "a repository the lock has, under a name that sorts after",
@@ -220,7 +221,17 @@ func TestLock_Add(t *testing.T) {
 				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 			}},
 			source:  lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
-			wantErr: `validate lock with "beta" added: sources[1] (beta): dotgit: duplicate repository "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha"`,
+			wantErr: "alpha already names repository ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha",
+		},
+		{
+			// Refused as the lock with it added does not validate, not as a
+			// repository the lock has.
+			name: "a source of type dotgit without a dotgit",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  lock.Source{Name: "beta", Type: lock.SourceTypeDotgit},
+			wantErr: `validate lock with "beta" added: sources[1] (beta): type "dotgit" without a "dotgit" object`,
 		},
 		{
 			name: "a hold without a commit",
@@ -344,6 +355,16 @@ func TestLock_Remove(t *testing.T) {
 			}},
 			source:  "gamma",
 			wantErr: `no source named "gamma"`,
+		},
+		{
+			// Not in the lock is the error, not that a lock of one source
+			// has nothing to spare.
+			name: "a source not in a lock of one source",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  "beta",
+			wantErr: `no source named "beta"`,
 		},
 		{
 			name: "the only source",

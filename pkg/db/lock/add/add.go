@@ -136,10 +136,10 @@ func WithStdout(w io.Writer) Option {
 // Add adds the source name to the lock at lockPath ("-" reads stdin), as
 // Lock.Add does: in name order. The source is of the type WithSourceType
 // gives, and comes from what the options of that type give: WithRepository,
-// WithBranch, WithCommit and WithHold for a dotgit, WithPath for a dir. An
-// option of the other type is refused. Add prints the lock, or with
-// WithWrite writes it over the lock file. What it added is logged once the
-// lock is out.
+// WithBranch, WithCommit and WithHold for a dotgit, WithPath for a dir. A type
+// that is neither, and an option of the other type, are refused before the
+// lock is read. Add prints the lock, or with WithWrite writes it over the
+// lock file. What it added is logged once the lock is out.
 func Add(lockPath, name string, opts ...Option) error {
 	options := &options{
 		sourceType: lock.SourceTypeDotgit,
@@ -181,8 +181,8 @@ func Add(lockPath, name string, opts ...Option) error {
 }
 
 // source returns the source name, of the type the options give, from what the
-// options of that type give. An option of the other type is refused. A type
-// that is neither is left to Lock.Add to refuse.
+// options of that type give. A type that is neither, and an option of the
+// other type, are refused.
 func (o options) source(name string) (lock.Source, error) {
 	switch o.sourceType {
 	case lock.SourceTypeDotgit:
@@ -209,6 +209,6 @@ func (o options) source(name string) (lock.Source, error) {
 		}
 		return lock.Source{Name: name, Type: o.sourceType, Dir: &lock.Dir{Path: o.path}}, nil
 	default:
-		return lock.Source{Name: name, Type: o.sourceType}, nil
+		return lock.Source{}, errors.Errorf("unexpected type. expected: %q, actual: %q", []lock.SourceType{lock.SourceTypeDotgit, lock.SourceTypeDir}, o.sourceType)
 	}
 }
