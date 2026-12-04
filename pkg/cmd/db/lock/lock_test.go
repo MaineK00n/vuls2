@@ -73,6 +73,11 @@ func TestNewCmd(t *testing.T) {
 			wantErr:  `db lock show: no source named "beta"`,
 		},
 		{
+			name:    "show refuses no lock",
+			args:    []string{"show"},
+			wantErr: "requires at least 1 arg(s), only received 0",
+		},
+		{
 			name: "set passes the source, the commit, --hold and --write",
 			args: []string{"set", "LOCK", "alpha", "0123456789abcdef0123456789abcdef01234567", "--from", "89abcdef0123456789abcdef0123456789abcdef", "--if-repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "--if-branch", "nightly", "--hold", "--write"},
 			lock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "89abcdef0123456789abcdef0123456789abcdef"}}]}`,
@@ -145,6 +150,13 @@ func TestNewCmd(t *testing.T) {
 			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "1111111111111111111111111111111111111111"}}]}`,
 			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "1111111111111111111111111111111111111111"}}]}`,
 			wantErr:  `invalid argument "" for "--from" flag: empty: leave the flag out to expect nothing`,
+		},
+		{
+			name:     "set refuses an argument more",
+			args:     []string{"set", "LOCK", "alpha", "89abcdef0123456789abcdef0123456789abcdef", "beta", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "accepts 3 arg(s), received 4",
 		},
 		{
 			name: "bump passes the source, the commit and --write",
@@ -220,6 +232,13 @@ func TestNewCmd(t *testing.T) {
 			wantErr:  `invalid argument "" for "--if-branch" flag: empty: leave the flag out to expect nothing`,
 		},
 		{
+			name:     "bump refuses an argument more",
+			args:     []string{"bump", "LOCK", "alpha", "89abcdef0123456789abcdef0123456789abcdef", "beta", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "accepts 3 arg(s), received 4",
+		},
+		{
 			name:     "verify passes the lock",
 			args:     []string{"verify", "LOCK"},
 			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "main"}}, {"name": "local", "type": "dir", "dir": {"path": "./extracted/local"}}]}`,
@@ -237,6 +256,13 @@ func TestNewCmd(t *testing.T) {
 			args:    []string{"verify", "-"},
 			stdin:   `{"sources": []}`,
 			wantErr: "db lock verify: read stdin: validate lock: sources is empty",
+		},
+		{
+			name:     "verify refuses a second lock",
+			args:     []string{"verify", "LOCK", "LOCK"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "accepts 1 arg(s), received 2",
 		},
 	}
 	for _, tt := range tests {
