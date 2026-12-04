@@ -36,6 +36,8 @@ type extracted struct {
 	stray   string
 	// tag is the hash of the tag object v1, not of the commit it points to.
 	tag string
+	// tree is the hash of the tree of the head of nightly.
+	tree string
 }
 
 func TestBuild(t *testing.T) {
@@ -135,13 +137,60 @@ func TestBuild(t *testing.T) {
 			},
 		},
 		{
-			// A tag is not a branch: pull falls back to the tag v1 when
-			// there is no branch v1, and refs/heads/v1 does not resolve.
+			// A tag is not a branch: refs/heads/v1 names a branch only, so
+			// the pull does not fall back to the tag v1.
 			name: "tag as the branch of a source without a commit",
 			lock: build.Lock{Sources: []build.Source{
 				{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "v1"}},
 			}},
-			wantErr: `"refs/heads/v1" does not name a commit`,
+			wantErr: fmt.Sprintf("pull %s:vuls-data-extracted-alpha at the head of branch v1", f.registry),
+		},
+		{
+			// The branch is named after the hash of eta's first commit, but
+			// is at the head of nightly: the tree added and the commit
+			// recorded are the head's, not the first commit's.
+			name: "branch named after a commit's hash",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "eta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: f.eta.nightly[0]}},
+			}},
+			want: map[sourceTypes.SourceID]dataSource{
+				"eta": {Commit: f.eta.nightly[1], Date: commitDate(2), Name: "eta 2"},
+			},
+		},
+		{
+			// The branch is named after a hash no object has: it is checked
+			// out as a branch, not looked up as a commit.
+			name: "branch named after a missing hash",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "eta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			want: map[sourceTypes.SourceID]dataSource{
+				"eta": {Commit: f.eta.nightly[1], Date: commitDate(2), Name: "eta 2"},
+			},
+		},
+		{
+			// git switch takes refs/heads/main for the branch named
+			// refs/heads/main, at the stray commit, but the head of main is
+			// the head of nightly.
+			name: "branch beside a branch named after its ref",
+			lock: build.Lock{Sources: []build.Source{
+				{Name: "eta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: "main"}},
+			}},
+			want: map[sourceTypes.SourceID]dataSource{
+				"eta": {Commit: f.eta.nightly[1], Date: commitDate(2), Name: "eta 2"},
+			},
+		},
+		{
+			// A branch is named after the pinned commit's hash, at the head
+			// of nightly: the tree added is the pinned commit's, not the
+			// branch's.
+			name: "commit that a branch is named after",
+			lock: build.Lock{Sources: []build.Source{
+				f.source("eta", "nightly", f.eta.nightly[0]),
+			}},
+			want: map[sourceTypes.SourceID]dataSource{
+				"eta": {Commit: f.eta.nightly[0], Date: commitDate(1), Name: "eta 1"},
+			},
 		},
 		{
 			// The hash of an annotated tag resolves to a commit on nightly,
@@ -151,6 +200,15 @@ func TestBuild(t *testing.T) {
 				f.source("alpha", "nightly", f.alpha.tag),
 			}},
 			wantErr: "is not a commit's own full hash",
+		},
+		{
+			// The hash of a tree is in the dotgit, but names no commit, so
+			// the pull finds no commit of that hash.
+			name: "tree's hash as the commit",
+			lock: build.Lock{Sources: []build.Source{
+				f.source("alpha", "nightly", f.alpha.tree),
+			}},
+			wantErr: fmt.Sprintf("at %s: %s^{commit} is not in", f.alpha.tree, f.alpha.tree),
 		},
 		{
 			name: "unknown branch without a commit",
@@ -674,11 +732,13 @@ func TestBuild_Dir(t *testing.T) {
 }
 
 // fixture is a registry serving the extracted repositories the tests build
-// from: alpha with two commits on nightly, beta and gamma with one each, and
-// delta, which declares alpha's datasource id.
+// from: alpha with two commits on nightly, beta and gamma with one each,
+// delta, which declares alpha's datasource id, and eta with two commits on
+// nightly and branches whose names read as other revisions (see
+// newFixture).
 type fixture struct {
-	registry                  string
-	alpha, beta, gamma, delta extracted
+	registry                       string
+	alpha, beta, gamma, delta, eta extracted
 }
 
 // newFixture starts the registry and pushes the repositories to it. The
@@ -711,8 +771,24 @@ func newFixture(t *testing.T) fixture {
 		beta:     newExtracted(t, "beta", "beta", 1),
 		gamma:    newExtracted(t, "gamma", "gamma", 1),
 		delta:    newExtracted(t, "delta", "alpha", 1),
+		eta:      newExtracted(t, "eta", "eta", 2),
 	}
-	for name, e := range map[string]extracted{"alpha": f.alpha, "beta": f.beta, "gamma": f.gamma, "delta": f.delta} {
+	// eta has a branch named after the hash of its first commit and one
+	// named after a hash of no object, both at the head of nightly, and a
+	// branch named refs/heads/main, whose ref is refs/heads/refs/heads/main,
+	// at its stray commit.
+	for ref, commit := range map[string]string{
+		fmt.Sprintf("refs/heads/%s", f.eta.nightly[0]):        f.eta.nightly[1],
+		"refs/heads/0123456789abcdef0123456789abcdef01234567": f.eta.nightly[1],
+		"refs/heads/refs/heads/main":                          f.eta.stray,
+	} {
+		cmd := exec.Command("git", "-C", f.eta.dir, "update-ref", ref, commit)
+		cmd.Env = append(os.Environ(), "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_SYSTEM=/dev/null")
+		if bs, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", cmd.String(), err, bs)
+		}
+	}
+	for name, e := range map[string]extracted{"alpha": f.alpha, "beta": f.beta, "gamma": f.gamma, "delta": f.delta, "eta": f.eta} {
 		pushExtracted(t, f.registry, name, e.dir)
 	}
 	return f
@@ -861,6 +937,7 @@ func newExtracted(t *testing.T, name, id string, n int) extracted {
 		run(commitDate(i), "commit", "-q", "-m", fmt.Sprintf("extract %d", i))
 		e.nightly = append(e.nightly, run(commitDate(i), "rev-parse", "HEAD"))
 	}
+	e.tree = run(commitDate(n), "rev-parse", "HEAD^{tree}")
 	run(commitDate(n), "branch", "main")
 	run(commitDate(n), "tag", "-a", "-m", "v1", "v1", e.nightly[0])
 	e.tag = run(commitDate(n), "rev-parse", "v1")

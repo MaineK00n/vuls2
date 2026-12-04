@@ -323,18 +323,23 @@ func checkout(workdir, name string, d Dotgit) (string, sourceTypes.SourceID, str
 	}
 	root := filepath.Join(workdir, ref.Reference.Registry, ref.Reference.Repository, ref.Reference.Reference)
 
-	// A dotgit without a commit is checked out at its branch, which pull
-	// switches to when refs/heads/<branch> exists, and its commit is read
-	// back from that ref. When the branch is missing, pull falls back to a
-	// tag or a commit of that name, which the ref does not resolve to.
-	checkoutAt, revision, at := d.Commit, d.Commit, d.Commit
+	// The revision is the commit, or for a dotgit without one the head of
+	// its branch, refs/heads/<branch>. pull is told to check out
+	// <revision>^{commit}, which no branch or tag can be named, as a ref
+	// name has no "^". pull hands it to git switch --detach, which reads it
+	// by the rules of rev-parse, as show reads the revision, so the tree
+	// written is the one of the commit recorded. A bare name would be read
+	// by rules of pull's own instead, which may take a branch named after a
+	// full hash for the commit of that hash, or the reverse, and fall back
+	// from a missing branch to a tag of its name.
+	revision, at := d.Commit, d.Commit
 	if d.Commit == "" {
-		checkoutAt, revision, at = d.Branch, fmt.Sprintf("refs/heads/%s", d.Branch), fmt.Sprintf("the head of branch %s", d.Branch)
+		revision, at = fmt.Sprintf("refs/heads/%s", d.Branch), fmt.Sprintf("the head of branch %s", d.Branch)
 	}
 
 	slog.Info("Pull", slog.String("name", name), slog.String("repository", d.Repository), slog.String("branch", d.Branch), slog.String("at", at))
 	start := time.Now()
-	if err := pull.Pull(d.Repository, pull.WithDir(workdir), pull.WithCheckout(checkoutAt), pull.WithRestore(true)); err != nil {
+	if err := pull.Pull(d.Repository, pull.WithDir(workdir), pull.WithCheckout(fmt.Sprintf("%s^{commit}", revision)), pull.WithRestore(true)); err != nil {
 		return "", "", "", errors.Wrapf(err, "pull %s at %s", d.Repository, at)
 	}
 	c, err := show.Show(root, revision)
