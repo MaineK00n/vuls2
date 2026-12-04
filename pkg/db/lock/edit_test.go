@@ -2,6 +2,7 @@ package lock_test
 
 import (
 	"encoding/json/v2"
+	"slices"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -72,6 +73,328 @@ func TestLock_Select(t *testing.T) {
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
 				t.Errorf("Select() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestLock_Add(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      lock.Lock
+		source  lock.Source
+		want    lock.Lock
+		wantErr string
+	}{
+		{
+			name: "between two sources",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+			}},
+			source: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+			}},
+		},
+		{
+			name: "before every source",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			}},
+			source: lock.Source{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			}},
+		},
+		{
+			name: "after every source",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			}},
+		},
+		{
+			// Names sort as bytes: a name sorts before the names it starts.
+			name: "before a name it starts",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source: lock.Source{Name: "alma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+				{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+		},
+		{
+			// A lock not in name order is not sorted: the source goes before
+			// the first source whose name sorts after it.
+			name: "into a lock not in name order",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+		},
+		{
+			// Inserting into the sources in place would move them under the
+			// lock Add was called on.
+			name: "into a lock with room for another source",
+			in: lock.Lock{Sources: slices.Grow([]lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+			}, 1)},
+			source: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+			}},
+		},
+		{
+			name: "a dir",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source: lock.Source{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
+			}},
+		},
+		{
+			name: "a dotgit that follows its branch",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main"}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main"}},
+			}},
+		},
+		{
+			name: "a held dotgit",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef", Hold: true}},
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef", Hold: true}},
+			}},
+		},
+		{
+			name: "a name the lock has",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  lock.Source{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha-2", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			wantErr: `a source named "alpha" already exists`,
+		},
+		{
+			// The source after the other is the one refused: here, the
+			// source the lock has.
+			name: "a repository the lock has, under a name that sorts before",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+			}},
+			source:  lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			wantErr: `validate lock with "beta" added: sources[1] (gamma): dotgit: duplicate repository "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma"`,
+		},
+		{
+			name: "a repository the lock has, under a name that sorts after",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			wantErr: `validate lock with "beta" added: sources[1] (beta): dotgit: duplicate repository "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha"`,
+		},
+		{
+			name: "a hold without a commit",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Hold: true}},
+			wantErr: `validate lock with "beta" added: sources[1] (beta): dotgit: hold without a commit`,
+		},
+		{
+			name: "a dir without a path",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  lock.Source{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{}},
+			wantErr: `validate lock with "local" added: sources[1] (local): dir: path is empty`,
+		},
+		{
+			name: "an empty name",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  lock.Source{Name: "", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			wantErr: `validate lock with "" added: sources[0]: name is empty`,
+		},
+		{
+			// Refused although the lock with the source added would be a
+			// lock that validates.
+			name: "an invalid lock",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit},
+			}},
+			source:  lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			wantErr: `validate lock: sources[0] (alpha): type "dotgit" without a "dotgit" object`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before, err := json.Marshal(tt.in)
+			if err != nil {
+				t.Fatalf("marshal lock: %v", err)
+			}
+
+			got, err := tt.in.Add(tt.source)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Add() error = %v, wantErr %q", err, tt.wantErr)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("Add() error = %v", err)
+				}
+				if diff := cmp.Diff(tt.want, got); diff != "" {
+					t.Errorf("Add() mismatch (-want +got):\n%s", diff)
+				}
+			}
+
+			after, err := json.Marshal(tt.in)
+			if err != nil {
+				t.Fatalf("marshal lock: %v", err)
+			}
+			if diff := cmp.Diff(string(before), string(after)); diff != "" {
+				t.Errorf("Add() changed the lock it was called on (-before +after):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestLock_Remove(t *testing.T) {
+	tests := []struct {
+		name        string
+		in          lock.Lock
+		source      string
+		want        lock.Lock
+		wantRemoved lock.Source
+		wantErr     string
+	}{
+		{
+			name: "a source between two others",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef", Hold: true}},
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+			}},
+			source: "beta",
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "gamma", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-gamma", Branch: "nightly", Commit: "1111111111111111111111111111111111111111"}},
+			}},
+			wantRemoved: lock.Source{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef", Hold: true}},
+		},
+		{
+			name: "the first source",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			}},
+			source: "alpha",
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			}},
+			wantRemoved: lock.Source{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+		},
+		{
+			name: "the last source, a dir",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
+			}},
+			source: "local",
+			want: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			wantRemoved: lock.Source{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
+		},
+		{
+			name: "a source not in the lock",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "nightly", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			}},
+			source:  "gamma",
+			wantErr: `no source named "gamma"`,
+		},
+		{
+			name: "the only source",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			}},
+			source:  "alpha",
+			wantErr: "alpha is the only source: a lock has at least one",
+		},
+		{
+			// Refused although the lock without the source would be a lock
+			// that validates.
+			name: "an invalid lock",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit},
+			}},
+			source:  "beta",
+			wantErr: `validate lock: sources[1] (beta): type "dotgit" without a "dotgit" object`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			before, err := json.Marshal(tt.in)
+			if err != nil {
+				t.Fatalf("marshal lock: %v", err)
+			}
+
+			got, gotRemoved, err := tt.in.Remove(tt.source)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Remove() error = %v, wantErr %q", err, tt.wantErr)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("Remove() error = %v", err)
+				}
+				if diff := cmp.Diff(tt.want, got); diff != "" {
+					t.Errorf("Remove() lock mismatch (-want +got):\n%s", diff)
+				}
+				if diff := cmp.Diff(tt.wantRemoved, gotRemoved); diff != "" {
+					t.Errorf("Remove() source mismatch (-want +got):\n%s", diff)
+				}
+			}
+
+			after, err := json.Marshal(tt.in)
+			if err != nil {
+				t.Fatalf("marshal lock: %v", err)
+			}
+			if diff := cmp.Diff(string(before), string(after)); diff != "" {
+				t.Errorf("Remove() changed the lock it was called on (-before +after):\n%s", diff)
 			}
 		})
 	}
