@@ -15,10 +15,10 @@ import (
 	lockCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock"
 )
 
-// TestNewCmd checks that each command hands its arguments and flags to
-// pkg/db/lock, where what they do is tested. It runs vuls db lock with a lock
-// file at LOCK in args. lock is the file before the run, and wantLock the
-// file after it.
+// TestNewCmd checks that each command hands its arguments and flags to its
+// package under pkg/db/lock, where what they do is tested. It runs vuls db
+// lock with a lock file at LOCK in args. lock is the file before the run, and
+// wantLock the file after it.
 func TestNewCmd(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -289,8 +289,8 @@ func TestNewCmd(t *testing.T) {
 	}
 }
 
-// discardLog drops what the commands log until t ends: pkg/db/lock, where
-// the logs are tested, logs to the default logger.
+// discardLog drops what the commands log until t ends: the packages under
+// pkg/db/lock, where the logs are tested, log to the default logger.
 func discardLog(t *testing.T) {
 	t.Helper()
 	logger, writer, flags := slog.Default(), log.Writer(), log.Flags()

@@ -1,12 +1,12 @@
-package lock_test
+package lockflag_test
 
 import (
 	"testing"
 
 	"github.com/spf13/pflag"
 
-	lockCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock"
-	db "github.com/MaineK00n/vuls2/pkg/db/lock"
+	"github.com/MaineK00n/vuls2/pkg/cmd/db/lock/internal/lockflag"
+	"github.com/MaineK00n/vuls2/pkg/db/lock"
 )
 
 func TestNonEmptyStringValue(t *testing.T) {
@@ -47,7 +47,7 @@ func TestNonEmptyStringValue(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var v lockCmd.NonEmptyStringValue
+			var v lockflag.NonEmptyStringValue
 			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 			fs.VarP(&v, "from", "", "")
 
@@ -70,52 +70,52 @@ func TestHoldValue(t *testing.T) {
 	tests := []struct {
 		name       string
 		args       []string
-		want       db.Hold
+		want       lock.Hold
 		wantString string
 		wantErr    string
 	}{
 		{
 			name:       "given no value",
 			args:       []string{"--hold"},
-			want:       db.HoldSet,
+			want:       lock.HoldSet,
 			wantString: "true",
 		},
 		{
 			name:       "given true",
 			args:       []string{"--hold=true"},
-			want:       db.HoldSet,
+			want:       lock.HoldSet,
 			wantString: "true",
 		},
 		{
 			name:       "given false",
 			args:       []string{"--hold=false"},
-			want:       db.HoldRelease,
+			want:       lock.HoldRelease,
 			wantString: "false",
 		},
 		{
 			name:       "left out",
 			args:       []string{},
-			want:       db.HoldKeep,
+			want:       lock.HoldKeep,
 			wantString: "",
 		},
 		{
 			name:       "given a value that is not a bool",
 			args:       []string{"--hold=maybe"},
-			want:       db.HoldKeep,
+			want:       lock.HoldKeep,
 			wantString: "",
 			wantErr:    `invalid argument "maybe" for "--hold" flag: must be true or false`,
 		},
 		{
 			name:       "given empty with =",
 			args:       []string{"--hold="},
-			want:       db.HoldKeep,
+			want:       lock.HoldKeep,
 			wantString: "",
 			wantErr:    `invalid argument "" for "--hold" flag: must be true or false`,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			v := lockCmd.HoldValue(db.HoldKeep)
+			v := lockflag.HoldValue(lock.HoldKeep)
 			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 			fs.VarP(&v, "hold", "", "")
 
@@ -140,8 +140,8 @@ func TestHoldValue(t *testing.T) {
 // TestFlagUsages pins how the values show in the help: --from as a string,
 // and --hold as a bool flag, which may be given without a value.
 func TestFlagUsages(t *testing.T) {
-	var from lockCmd.NonEmptyStringValue
-	hold := lockCmd.HoldValue(db.HoldKeep)
+	var from lockflag.NonEmptyStringValue
+	hold := lockflag.HoldValue(lock.HoldKeep)
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
 	fs.VarP(&from, "from", "", "the commit")
 	fs.VarP(&hold, "hold", "", "hold the source")

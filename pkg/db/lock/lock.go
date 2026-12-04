@@ -1,6 +1,7 @@
 // Package lock is the lock file that vuls db build builds a db from: its
-// format, its reads and writes, and vuls db lock (Show, Set, Bump and Verify),
-// which reads, changes and checks one.
+// format, and its reads, changes and writes. The commands of vuls db lock,
+// which read, change and check one, are its subpackages show, set, bump and
+// verify.
 package lock
 
 import (
