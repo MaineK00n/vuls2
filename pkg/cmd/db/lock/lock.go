@@ -1,8 +1,6 @@
 package lock
 
 import (
-	"log/slog"
-
 	"github.com/MakeNowJust/heredoc"
 	"github.com/pkg/errors"
 	"github.com/spf13/cobra"
@@ -52,17 +50,7 @@ func newShowCmd() *cobra.Command {
 		`),
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := read(cmd, args[0])
-			if err != nil {
-				return errors.Wrap(err, "db lock show")
-			}
-			if len(args) > 1 {
-				l, err = l.Select(args[1:]...)
-				if err != nil {
-					return errors.Wrap(err, "db lock show")
-				}
-			}
-			if err := l.Encode(cmd.OutOrStdout()); err != nil {
+			if err := db.Show(args[0], args[1:], db.WithStdin(cmd.InOrStdin()), db.WithStdout(cmd.OutOrStdout())); err != nil {
 				return errors.Wrap(err, "db lock show")
 			}
 			return nil
@@ -72,41 +60,20 @@ func newShowCmd() *cobra.Command {
 	return cmd
 }
 
-// expectFlags are the flags that take a source as it was judged.
-type expectFlags struct {
-	from         string
-	ifRepository string
-	ifBranch     string
-}
-
-func (f *expectFlags) add(cmd *cobra.Command) {
-	cmd.Flags().StringVarP(&f.from, "from", "", "", "the commit (40 hex) the source was judged at: a move from another commit is refused")
-	cmd.Flags().StringVarP(&f.ifRepository, "if-repository", "", "", "the repository the source was judged in: a source in another is refused")
-	cmd.Flags().StringVarP(&f.ifBranch, "if-branch", "", "", "the branch the source was judged on: a source on another is refused")
-}
-
-// expect returns the source as the flags of cmd take it. A flag given empty
-// is refused: an empty variable is more likely than a wish to expect
-// nothing, which leaving the flag out says.
-func (f expectFlags) expect(cmd *cobra.Command) (db.Expect, error) {
-	for _, flag := range []struct{ name, value string }{
-		{name: "from", value: f.from},
-		{name: "if-repository", value: f.ifRepository},
-		{name: "if-branch", value: f.ifBranch},
-	} {
-		if cmd.Flags().Changed(flag.name) && flag.value == "" {
-			return db.Expect{}, errors.Errorf("--%s is empty: leave it out to expect nothing", flag.name)
-		}
-	}
-	return db.Expect{Commit: f.from, Repository: f.ifRepository, Branch: f.ifBranch}, nil
-}
-
 func newSetCmd() *cobra.Command {
 	options := struct {
-		expect expectFlags
-		hold   bool
-		write  bool
-	}{}
+		from         nonEmptyStringValue
+		ifRepository nonEmptyStringValue
+		ifBranch     nonEmptyStringValue
+		hold         holdValue
+		write        bool
+	}{
+		from:         "",
+		ifRepository: "",
+		ifBranch:     "",
+		hold:         holdValue(db.HoldKeep),
+		write:        false,
+	}
 
 	cmd := &cobra.Command{
 		Use:   "set <lock file> <name> <commit>",
@@ -136,54 +103,38 @@ func newSetCmd() *cobra.Command {
 		`),
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if options.write && args[0] == "-" {
-				return errors.New("db lock set: -w writes over the lock file, and stdin is none")
-			}
-			hold := db.HoldKeep
-			if cmd.Flags().Changed("hold") {
-				hold = db.HoldRelease
-				if options.hold {
-					hold = db.HoldSet
-				}
-			}
-
-			expect, err := options.expect.expect(cmd)
-			if err != nil {
+			if err := db.Set(args[0], args[1], args[2],
+				db.WithFrom(options.from.String()), db.WithIfRepository(options.ifRepository.String()), db.WithIfBranch(options.ifBranch.String()),
+				db.WithHold(options.hold.Hold()), db.WithWrite(options.write),
+				db.WithStdin(cmd.InOrStdin()), db.WithStdout(cmd.OutOrStdout()),
+			); err != nil {
 				return errors.Wrap(err, "db lock set")
-			}
-
-			l, err := read(cmd, args[0])
-			if err != nil {
-				return errors.Wrap(err, "db lock set")
-			}
-			l, c, err := l.Set(args[1], args[2], hold, expect)
-			if err != nil {
-				return errors.Wrap(err, "db lock set")
-			}
-			if err := output(cmd, args[0], options.write, l, c); err != nil {
-				return errors.Wrap(err, "db lock set")
-			}
-			if c.Written() {
-				slog.Info("Set", slog.String("name", args[1]), slog.String("from", c.Before.Commit), slog.String("to", c.After.Commit), slog.Bool("hold", c.After.Hold))
-			} else {
-				slog.Info("Unchanged", slog.String("name", args[1]), slog.String("commit", c.Before.Commit), slog.Bool("hold", c.Before.Hold))
 			}
 			return nil
 		},
 	}
 
-	options.expect.add(cmd)
-	cmd.Flags().BoolVarP(&options.hold, "hold", "", false, "hold the source at <commit> (--hold=false releases it); without it, the hold stays as it is")
-	cmd.Flags().BoolVarP(&options.write, "write", "w", false, "write the lock over the lock file instead of printing it")
+	cmd.Flags().VarP(&options.from, "from", "", "the commit (40 hex) the source was judged at: a move from another commit is refused")
+	cmd.Flags().VarP(&options.ifRepository, "if-repository", "", "the repository the source was judged in: a source in another is refused")
+	cmd.Flags().VarP(&options.ifBranch, "if-branch", "", "the branch the source was judged on: a source on another is refused")
+	cmd.Flags().VarP(&options.hold, "hold", "", "hold the source at <commit> (--hold=false releases it); without it, the hold stays as it is")
+	cmd.Flags().BoolVarP(&options.write, "write", "w", options.write, "write the lock over the lock file instead of printing it")
 
 	return cmd
 }
 
 func newBumpCmd() *cobra.Command {
 	options := struct {
-		expect expectFlags
-		write  bool
-	}{}
+		from         nonEmptyStringValue
+		ifRepository nonEmptyStringValue
+		ifBranch     nonEmptyStringValue
+		write        bool
+	}{
+		from:         "",
+		ifRepository: "",
+		ifBranch:     "",
+		write:        false,
+	}
 
 	cmd := &cobra.Command{
 		Use:   "bump <lock file> <name> <commit>",
@@ -212,40 +163,21 @@ func newBumpCmd() *cobra.Command {
 		`),
 		Args: cobra.ExactArgs(3),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if options.write && args[0] == "-" {
-				return errors.New("db lock bump: -w writes over the lock file, and stdin is none")
-			}
-
-			expect, err := options.expect.expect(cmd)
-			if err != nil {
+			if err := db.Bump(args[0], args[1], args[2],
+				db.WithFrom(options.from.String()), db.WithIfRepository(options.ifRepository.String()), db.WithIfBranch(options.ifBranch.String()),
+				db.WithWrite(options.write),
+				db.WithStdin(cmd.InOrStdin()), db.WithStdout(cmd.OutOrStdout()),
+			); err != nil {
 				return errors.Wrap(err, "db lock bump")
-			}
-
-			l, err := read(cmd, args[0])
-			if err != nil {
-				return errors.Wrap(err, "db lock bump")
-			}
-			l, c, err := l.Bump(args[1], args[2], expect)
-			if err != nil {
-				return errors.Wrap(err, "db lock bump")
-			}
-			if err := output(cmd, args[0], options.write, l, c); err != nil {
-				return errors.Wrap(err, "db lock bump")
-			}
-			switch {
-			case c.Written():
-				slog.Info("Bumped", slog.String("name", args[1]), slog.String("from", c.Before.Commit), slog.String("to", c.After.Commit))
-			case c.Before.Hold && c.Before.Commit != args[2]:
-				slog.Warn("Held, left as it is", slog.String("name", args[1]), slog.String("commit", c.Before.Commit))
-			default:
-				slog.Info("Unchanged", slog.String("name", args[1]), slog.String("commit", c.Before.Commit))
 			}
 			return nil
 		},
 	}
 
-	options.expect.add(cmd)
-	cmd.Flags().BoolVarP(&options.write, "write", "w", false, "write the lock over the lock file instead of printing it")
+	cmd.Flags().VarP(&options.from, "from", "", "the commit (40 hex) the source was judged at: a move from another commit is refused")
+	cmd.Flags().VarP(&options.ifRepository, "if-repository", "", "the repository the source was judged in: a source in another is refused")
+	cmd.Flags().VarP(&options.ifBranch, "if-branch", "", "the branch the source was judged on: a source on another is refused")
+	cmd.Flags().BoolVarP(&options.write, "write", "w", options.write, "write the lock over the lock file instead of printing it")
 
 	return cmd
 }
@@ -253,7 +185,9 @@ func newBumpCmd() *cobra.Command {
 func newVerifyCmd() *cobra.Command {
 	options := struct {
 		pinned bool
-	}{}
+	}{
+		pinned: false,
+	}
 
 	cmd := &cobra.Command{
 		Use:   "verify <lock file>",
@@ -274,47 +208,14 @@ func newVerifyCmd() *cobra.Command {
 		`),
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			l, err := read(cmd, args[0])
-			if err != nil {
+			if err := db.Verify(args[0], db.WithPinned(options.pinned), db.WithStdin(cmd.InOrStdin())); err != nil {
 				return errors.Wrap(err, "db lock verify")
 			}
-			if options.pinned {
-				if err := l.Pinned(); err != nil {
-					return errors.Wrap(err, "db lock verify")
-				}
-			}
-			slog.Info("Verified", slog.String("lock", args[0]), slog.Int("sources", len(l.Sources)), slog.Bool("pinned", options.pinned))
 			return nil
 		},
 	}
 
-	cmd.Flags().BoolVarP(&options.pinned, "pinned", "", false, "also check that every source is a dotgit with a commit")
+	cmd.Flags().BoolVarP(&options.pinned, "pinned", "", options.pinned, "also check that every source is a dotgit with a commit")
 
 	return cmd
-}
-
-// read reads and validates the lock at path, or from the command's stdin for
-// "-".
-func read(cmd *cobra.Command, path string) (db.Lock, error) {
-	if path == "-" {
-		l, err := db.Read(cmd.InOrStdin())
-		if err != nil {
-			return db.Lock{}, errors.Wrap(err, "read stdin")
-		}
-		return l, nil
-	}
-	return db.ReadFile(path)
-}
-
-// output prints l, or with write writes it over the lock file at path. A
-// lock whose source was left as it was is not written, so the file stays as
-// it was on disk.
-func output(cmd *cobra.Command, path string, write bool, l db.Lock, c db.Change) error {
-	if !write {
-		return l.Encode(cmd.OutOrStdout())
-	}
-	if !c.Written() {
-		return nil
-	}
-	return db.WriteFile(path, l)
 }
