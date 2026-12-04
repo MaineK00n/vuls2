@@ -24,6 +24,7 @@ import (
 	sourceTypes "github.com/MaineK00n/vuls-data-update/pkg/extract/types/source"
 
 	"github.com/MaineK00n/vuls2/pkg/db/build"
+	dbLock "github.com/MaineK00n/vuls2/pkg/db/lock"
 	"github.com/MaineK00n/vuls2/pkg/db/session"
 )
 
@@ -55,7 +56,7 @@ func TestBuild(t *testing.T) {
 
 	tests := []struct {
 		name string
-		lock build.Lock
+		lock dbLock.Lock
 		want map[sourceTypes.SourceID]dataSource
 		// wantRoot, when set, is the datasources the root CVE-2026-0001
 		// lists, in the order the db keeps: the last added first. Every
@@ -67,7 +68,7 @@ func TestBuild(t *testing.T) {
 		{
 			// The tree added must be the pinned commit's, not the head's.
 			name: "source pinned behind the branch head",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[0]),
 				f.source("beta", "nightly", f.beta.nightly[0]),
 			}},
@@ -78,7 +79,7 @@ func TestBuild(t *testing.T) {
 		},
 		{
 			name: "sources at the branch head",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[1]),
 				f.source("beta", "nightly", f.beta.nightly[0]),
 				f.source("gamma", "nightly", f.gamma.nightly[0]),
@@ -93,8 +94,8 @@ func TestBuild(t *testing.T) {
 			// The build does not read hold: a held source is added at its
 			// commit like the others.
 			name: "held source",
-			lock: build.Lock{Sources: []build.Source{
-				func() build.Source {
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				func() dbLock.Source {
 					s := f.source("alpha", "nightly", f.alpha.nightly[0])
 					s.Dotgit.Hold = true
 					return s
@@ -112,7 +113,7 @@ func TestBuild(t *testing.T) {
 			// is on stray but not on nightly, so taking either source's branch
 			// for both fails.
 			name: "sources on different branches",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[1]),
 				f.source("beta", "stray", f.beta.stray),
 			}},
@@ -125,9 +126,9 @@ func TestBuild(t *testing.T) {
 			// A source without a commit is built at the head of its own
 			// branch: alpha's nightly head, beta's stray head.
 			name: "sources following their branches",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly"}},
-				{Name: "beta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-beta", f.registry), Branch: "stray"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "nightly"}},
+				{Name: "beta", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-beta", f.registry), Branch: "stray"}},
 				f.source("gamma", "nightly", f.gamma.nightly[0]),
 			}},
 			want: map[sourceTypes.SourceID]dataSource{
@@ -140,8 +141,8 @@ func TestBuild(t *testing.T) {
 			// A tag is not a branch: refs/heads/v1 names a branch only, so
 			// the pull does not fall back to the tag v1.
 			name: "tag as the branch of a source without a commit",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "v1"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "v1"}},
 			}},
 			wantErr: fmt.Sprintf("pull %s:vuls-data-extracted-alpha at the head of branch v1", f.registry),
 		},
@@ -150,8 +151,8 @@ func TestBuild(t *testing.T) {
 			// is at the head of nightly: the tree added and the commit
 			// recorded are the head's, not the first commit's.
 			name: "branch named after a commit's hash",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "eta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: f.eta.nightly[0]}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "eta", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: f.eta.nightly[0]}},
 			}},
 			want: map[sourceTypes.SourceID]dataSource{
 				"eta": {Commit: f.eta.nightly[1], Date: commitDate(2), Name: "eta 2"},
@@ -161,8 +162,8 @@ func TestBuild(t *testing.T) {
 			// The branch is named after a hash no object has: it is checked
 			// out as a branch, not looked up as a commit.
 			name: "branch named after a missing hash",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "eta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: "0123456789abcdef0123456789abcdef01234567"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "eta", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: "0123456789abcdef0123456789abcdef01234567"}},
 			}},
 			want: map[sourceTypes.SourceID]dataSource{
 				"eta": {Commit: f.eta.nightly[1], Date: commitDate(2), Name: "eta 2"},
@@ -173,8 +174,8 @@ func TestBuild(t *testing.T) {
 			// refs/heads/main, at the stray commit, but the head of main is
 			// the head of nightly.
 			name: "branch beside a branch named after its ref",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "eta", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: "main"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "eta", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-eta", f.registry), Branch: "main"}},
 			}},
 			want: map[sourceTypes.SourceID]dataSource{
 				"eta": {Commit: f.eta.nightly[1], Date: commitDate(2), Name: "eta 2"},
@@ -185,7 +186,7 @@ func TestBuild(t *testing.T) {
 			// of nightly: the tree added is the pinned commit's, not the
 			// branch's.
 			name: "commit that a branch is named after",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("eta", "nightly", f.eta.nightly[0]),
 			}},
 			want: map[sourceTypes.SourceID]dataSource{
@@ -196,7 +197,7 @@ func TestBuild(t *testing.T) {
 			// The hash of an annotated tag resolves to a commit on nightly,
 			// but is refused rather than built at that commit.
 			name: "annotated tag's hash as the commit",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.tag),
 			}},
 			wantErr: "is not a commit's own full hash",
@@ -205,42 +206,42 @@ func TestBuild(t *testing.T) {
 			// The hash of a tree is in the dotgit, but names no commit, so
 			// the pull finds no commit of that hash.
 			name: "tree's hash as the commit",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.tree),
 			}},
 			wantErr: fmt.Sprintf("at %s: %s^{commit} is not in", f.alpha.tree, f.alpha.tree),
 		},
 		{
 			name: "unknown branch without a commit",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "alpha", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "release"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-alpha", f.registry), Branch: "release"}},
 			}},
 			wantErr: "at the head of branch release",
 		},
 		{
 			name: "commit outside the branch",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.stray),
 			}},
 			wantErr: "commit not reachable from branch",
 		},
 		{
 			name: "commit missing from the repository",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", "0123456789abcdef0123456789abcdef01234567"),
 			}},
 			wantErr: "whose history may have been truncated or rewritten",
 		},
 		{
 			name: "unknown branch",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "release", f.alpha.nightly[0]),
 			}},
 			wantErr: "check refs/heads/release exists: branch not found",
 		},
 		{
 			name: "missing repository",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("zeta", "nightly", f.alpha.nightly[0]),
 			}},
 			wantErr: "fetch manifest",
@@ -249,7 +250,7 @@ func TestBuild(t *testing.T) {
 			// The sources before the failure have been added to the scratch
 			// db; it must not end up at dbpath.
 			name: "missing repository after others",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[0]),
 				f.source("beta", "nightly", f.beta.nightly[0]),
 				f.source("zeta", "nightly", f.alpha.nightly[0]),
@@ -260,7 +261,7 @@ func TestBuild(t *testing.T) {
 		{
 			// delta carries alpha's id and comes after it in the lock.
 			name: "duplicate datasource id",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[1]),
 				f.source("delta", "nightly", f.delta.nightly[0]),
 				f.source("beta", "nightly", f.beta.nightly[0]),
@@ -273,9 +274,9 @@ func TestBuild(t *testing.T) {
 			// datasource.json is not stamped, so the db records no commit or
 			// date for it.
 			name: "dir between dotgits",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[0]),
-				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: func() string {
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: func() string {
 					dir := newDir(t, "local", `{"id": "local", "name": "local 1"}`)
 					if err := os.Mkdir(filepath.Join(dir, "data"), 0o755); err != nil {
 						t.Fatal(err)
@@ -299,8 +300,8 @@ func TestBuild(t *testing.T) {
 			// they are on disk, the uncommitted datasource.json included, and
 			// .git is not read.
 			name: "dir in a git work tree with an uncommitted change",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "epsilon", Type: build.SourceTypeDir, Dir: &build.Dir{Path: func() string {
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "epsilon", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: func() string {
 					e := newExtracted(t, "epsilon", "epsilon", 1)
 					if err := os.WriteFile(filepath.Join(e.dir, "datasource.json"), []byte(`{"id": "epsilon", "name": "epsilon uncommitted"}`), 0o644); err != nil {
 						t.Fatal(err)
@@ -316,30 +317,30 @@ func TestBuild(t *testing.T) {
 			// Dirs are checked before anything is pulled: zeta's repository
 			// is missing too, but the dir after it fails first.
 			name: "missing dir",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("zeta", "nightly", f.alpha.nightly[0]),
-				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: filepath.Join(t.TempDir(), "missing")}},
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: filepath.Join(t.TempDir(), "missing")}},
 			}},
 			wantErr: "local: dir",
 		},
 		{
 			name: "dir without datasource.json",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: t.TempDir()}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: t.TempDir()}},
 			}},
 			wantErr: "datasource.json: no such file or directory",
 		},
 		{
 			name: "dir whose datasource.json has no id",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local", `{"name": "local 1"}`)}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: newDir(t, "local", `{"name": "local 1"}`)}},
 			}},
 			wantErr: "id is empty",
 		},
 		{
 			name: "dir that is a file",
-			lock: build.Lock{Sources: []build.Source{
-				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: filepath.Join(newDir(t, "local", `{"id": "local", "name": "local 1"}`), "datasource.json")}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: filepath.Join(newDir(t, "local", `{"id": "local", "name": "local 1"}`), "datasource.json")}},
 			}},
 			wantErr: "is not a directory",
 		},
@@ -347,19 +348,19 @@ func TestBuild(t *testing.T) {
 			// Two dirs with one id are found with the dirs, before anything
 			// is pulled: zeta's repository is missing too, and comes first.
 			name: "dirs with the same id",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("zeta", "nightly", f.alpha.nightly[0]),
-				{Name: "local-a", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local-a", `{"id": "local", "name": "local a"}`)}},
-				{Name: "local-b", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local-b", `{"id": "local", "name": "local b"}`)}},
+				{Name: "local-a", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: newDir(t, "local-a", `{"id": "local", "name": "local a"}`)}},
+				{Name: "local-b", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: newDir(t, "local-b", `{"id": "local", "name": "local b"}`)}},
 			}},
 			wantErr: `dirs of local-a and local-b both have datasource id "local"`,
 		},
 		{
 			// The dir declares alpha's id, as delta does above.
 			name: "dir with the id of a dotgit",
-			lock: build.Lock{Sources: []build.Source{
+			lock: dbLock.Lock{Sources: []dbLock.Source{
 				f.source("alpha", "nightly", f.alpha.nightly[1]),
-				{Name: "local", Type: build.SourceTypeDir, Dir: &build.Dir{Path: newDir(t, "local", `{"id": "alpha", "name": "local 1"}`)}},
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: newDir(t, "local", `{"id": "alpha", "name": "local 1"}`)}},
 			}},
 			wantErr: "add local",
 		},
@@ -429,7 +430,7 @@ func TestBuild_Paths(t *testing.T) {
 		// failed; the type is refused before anything touches the disk.
 		dir := t.TempDir()
 		t.Chdir(dir)
-		lock := build.Lock{Sources: []build.Source{
+		lock := dbLock.Lock{Sources: []dbLock.Source{
 			f.source("beta", "nightly", f.beta.nightly[0]),
 		}}
 		work := filepath.Join(t.TempDir(), "work")
@@ -453,7 +454,7 @@ func TestBuild_Paths(t *testing.T) {
 	t.Run("existing db is refused", func(t *testing.T) {
 		// Nothing is overwritten: a db path that already exists (also as a
 		// dangling symlink) stops the build before any work.
-		lock := build.Lock{Sources: []build.Source{
+		lock := dbLock.Lock{Sources: []dbLock.Source{
 			f.source("beta", "nightly", f.beta.nightly[0]),
 		}}
 		tests := []struct {
@@ -497,7 +498,7 @@ func TestBuild_Paths(t *testing.T) {
 		// The scratch db is renamed to dbpath at the end; a path naming no
 		// file must stop the build before anything is pulled, not at that
 		// rename.
-		lock := build.Lock{Sources: []build.Source{
+		lock := dbLock.Lock{Sources: []dbLock.Source{
 			f.source("beta", "nightly", f.beta.nightly[0]),
 		}}
 		tests := []struct {
@@ -536,7 +537,7 @@ func TestBuild_Paths(t *testing.T) {
 		if err := os.Symlink(filepath.Join(root, "real", "sub"), filepath.Join(root, "alias")); err != nil {
 			t.Fatal(err)
 		}
-		lock := build.Lock{Sources: []build.Source{
+		lock := dbLock.Lock{Sources: []dbLock.Source{
 			f.source("alpha", "nightly", f.alpha.nightly[0]),
 			f.source("beta", "nightly", f.beta.nightly[0]),
 		}}
@@ -797,7 +798,7 @@ func newFixture(t *testing.T) fixture {
 // runBuild writes lock to a file, runs Build on it and fails the test if it
 // does not return in time, so a scheduling bug shows up as a failure rather
 // than a hung test.
-func runBuild(t *testing.T, lock build.Lock, opts ...build.Option) error {
+func runBuild(t *testing.T, lock dbLock.Lock, opts ...build.Option) error {
 	t.Helper()
 	lockPath := writeLock(t, lock)
 	ch := make(chan error, 1)
@@ -821,7 +822,7 @@ func commitDate(n int) time.Time {
 }
 
 // writeLock writes lock as JSON to a file and returns its path.
-func writeLock(t *testing.T, lock build.Lock) string {
+func writeLock(t *testing.T, lock dbLock.Lock) string {
 	t.Helper()
 	bs, err := json.Marshal(lock)
 	if err != nil {
@@ -956,8 +957,8 @@ func newExtracted(t *testing.T, name, id string, n int) extracted {
 
 // source is a lock row for the extracted repository name, as pushExtracted
 // publishes it.
-func (f fixture) source(name, branch, commit string) build.Source {
-	return build.Source{Name: name, Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-%s", f.registry, name), Branch: branch, Commit: commit}}
+func (f fixture) source(name, branch, commit string) dbLock.Source {
+	return dbLock.Source{Name: name, Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Repository: fmt.Sprintf("%s:vuls-data-extracted-%s", f.registry, name), Branch: branch, Commit: commit}}
 }
 
 // pushExtracted packs the repository's .git as a dotgit and pushes it to
