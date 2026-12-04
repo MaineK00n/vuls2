@@ -66,6 +66,62 @@ func TestNonEmptyStringValue(t *testing.T) {
 	}
 }
 
+func TestCommitValue(t *testing.T) {
+	tests := []struct {
+		name    string
+		args    []string
+		want    string
+		wantErr string
+	}{
+		{
+			name: "given",
+			args: []string{"--commit", "0123456789abcdef0123456789abcdef01234567"},
+			want: "0123456789abcdef0123456789abcdef01234567",
+		},
+		{
+			name: "left out",
+			args: []string{},
+			want: "",
+		},
+		{
+			name:    "given empty",
+			args:    []string{"--commit", ""},
+			want:    "",
+			wantErr: `invalid argument "" for "--commit" flag: empty: leave the flag out to follow the branch`,
+		},
+		{
+			name:    "given empty with =",
+			args:    []string{"--commit="},
+			want:    "",
+			wantErr: `invalid argument "" for "--commit" flag: empty: leave the flag out to follow the branch`,
+		},
+		{
+			name:    "given empty after a value",
+			args:    []string{"--commit", "0123456789abcdef0123456789abcdef01234567", "--commit", ""},
+			want:    "0123456789abcdef0123456789abcdef01234567",
+			wantErr: `invalid argument "" for "--commit" flag: empty: leave the flag out to follow the branch`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var v lockflag.CommitValue
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			fs.VarP(&v, "commit", "", "")
+			err := fs.Parse(tt.args)
+			if tt.wantErr != "" {
+				if err == nil || err.Error() != tt.wantErr {
+					t.Fatalf("Parse(%q) error = %v, wantErr %q", tt.args, err, tt.wantErr)
+				}
+			} else if err != nil {
+				t.Fatalf("Parse(%q) error = %v", tt.args, err)
+			}
+			if got := v.String(); got != tt.want {
+				t.Errorf("Parse(%q) = %q, want %q", tt.args, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestHoldValue(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -137,16 +193,18 @@ func TestHoldValue(t *testing.T) {
 	}
 }
 
-// TestFlagUsages pins how the values show in the help: --from as a string,
-// and --hold as a bool flag, which may be given without a value.
+// TestFlagUsages pins how the values show in the help: --from and --commit as
+// strings, and --hold as a bool flag, which may be given without a value.
 func TestFlagUsages(t *testing.T) {
 	var from lockflag.NonEmptyStringValue
+	var commit lockflag.CommitValue
 	hold := lockflag.HoldValue(lock.HoldKeep)
 	fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-	fs.VarP(&from, "from", "", "the commit")
+	fs.VarP(&from, "from", "", "the commit judged")
+	fs.VarP(&commit, "commit", "", "the commit")
 	fs.VarP(&hold, "hold", "", "hold the source")
 
-	want := "      --from string         the commit\n      --hold[=true|false]   hold the source\n"
+	want := "      --commit string       the commit\n      --from string         the commit judged\n      --hold[=true|false]   hold the source\n"
 	if got := fs.FlagUsages(); got != want {
 		t.Errorf("FlagUsages() = %q, want %q", got, want)
 	}

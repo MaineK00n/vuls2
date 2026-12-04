@@ -4,7 +4,9 @@ import (
 	"github.com/MakeNowJust/heredoc"
 	"github.com/spf13/cobra"
 
+	addCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock/add"
 	bumpCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock/bump"
+	removeCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock/remove"
 	setCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock/set"
 	showCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock/show"
 	verifyCmd "github.com/MaineK00n/vuls2/pkg/cmd/db/lock/verify"
@@ -29,7 +31,7 @@ func NewCmd() *cobra.Command {
 	}
 
 	cmd.AddCommand(
-		showCmd.NewCmd(), setCmd.NewCmd(), bumpCmd.NewCmd(), verifyCmd.NewCmd(),
+		showCmd.NewCmd(), addCmd.NewCmd(), removeCmd.NewCmd(), setCmd.NewCmd(), bumpCmd.NewCmd(), verifyCmd.NewCmd(),
 	)
 
 	return cmd
