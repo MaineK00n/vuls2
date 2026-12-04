@@ -19,7 +19,7 @@ import (
 // where its data comes from, such as an extracted dotgit pinned to one commit
 // or a local directory.
 // The sources are added in the order listed, which the db reflects: a
-// vulnerability root lists its sources in the order they were added.
+// vulnerability root lists its sources last added first.
 //
 // A lock names data only. Which vuls binary builds it and where the result is
 // published are the caller's concern.

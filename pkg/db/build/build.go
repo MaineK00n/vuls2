@@ -105,9 +105,8 @@ func WithDebug(debug bool) Option {
 // the commit belongs to the source's branch, add it and remove it. A dir is
 // added from its directory as it is, and left in place.
 // Adding in lock order makes the data in the db the same for the same lock: a
-// vulnerability root lists its sources in the order they were added. The file
-// itself is not the same byte for byte, as LastModified and the page layout
-// vary.
+// vulnerability root lists its sources last added first. The file itself is
+// not the same byte for byte, as LastModified and the page layout vary.
 //
 // The db is built in a temporary file next to dbpath and renamed to dbpath
 // only when every source has been added and verified, so a build that returns
