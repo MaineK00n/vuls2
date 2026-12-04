@@ -78,6 +78,161 @@ func TestNewCmd(t *testing.T) {
 			wantErr: "requires at least 1 arg(s), only received 0",
 		},
 		{
+			name: "add passes the name, the dotgit flags and --write",
+			args: []string{"add", "LOCK", "beta", "--repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", "--branch", "nightly", "--commit", "89abcdef0123456789abcdef0123456789abcdef", "--hold", "--write"},
+			lock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{
+  "sources": [
+    {
+      "name": "alpha",
+      "type": "dotgit",
+      "dotgit": {
+        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha",
+        "branch": "nightly",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+      }
+    },
+    {
+      "name": "beta",
+      "type": "dotgit",
+      "dotgit": {
+        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta",
+        "branch": "nightly",
+        "commit": "89abcdef0123456789abcdef0123456789abcdef",
+        "hold": true
+      }
+    }
+  ]
+}
+`,
+		},
+		{
+			name: "add passes --type and --path",
+			args: []string{"add", "LOCK", "local", "--type", "dir", "--path", "./extracted/local", "-w"},
+			lock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{
+  "sources": [
+    {
+      "name": "alpha",
+      "type": "dotgit",
+      "dotgit": {
+        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha",
+        "branch": "nightly",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+      }
+    },
+    {
+      "name": "local",
+      "type": "dir",
+      "dir": {
+        "path": "./extracted/local"
+      }
+    }
+  ]
+}
+`,
+		},
+		{
+			// Without --type, --commit and --hold: a dotgit that follows its
+			// branch.
+			name:  "add passes stdin and stdout",
+			args:  []string{"add", "-", "beta", "--repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", "--branch", "main"},
+			stdin: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantStdout: `{
+  "sources": [
+    {
+      "name": "alpha",
+      "type": "dotgit",
+      "dotgit": {
+        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha",
+        "branch": "nightly",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+      }
+    },
+    {
+      "name": "beta",
+      "type": "dotgit",
+      "dotgit": {
+        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta",
+        "branch": "main"
+      }
+    }
+  ]
+}
+`,
+		},
+		{
+			name:     "add refuses an empty --commit",
+			args:     []string{"add", "LOCK", "beta", "--repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", "--branch", "nightly", "--commit", "", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  `invalid argument "" for "--commit" flag: empty: leave the flag out to follow the branch`,
+		},
+		{
+			name:     "add names itself in its error",
+			args:     []string{"add", "LOCK", "alpha", "--repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha-2", "--branch", "nightly", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  `db lock add: a source named "alpha" already exists`,
+		},
+		{
+			name:     "add refuses an argument more",
+			args:     []string{"add", "LOCK", "beta", "gamma", "--repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", "--branch", "nightly", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}]}`,
+			wantErr:  "accepts 2 arg(s), received 3",
+		},
+		{
+			name: "remove passes the name and --write",
+			args: []string{"remove", "LOCK", "beta", "--write"},
+			lock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}, {"name": "beta", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", "branch": "nightly", "commit": "89abcdef0123456789abcdef0123456789abcdef"}}]}`,
+			wantLock: `{
+  "sources": [
+    {
+      "name": "alpha",
+      "type": "dotgit",
+      "dotgit": {
+        "repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha",
+        "branch": "nightly",
+        "commit": "0123456789abcdef0123456789abcdef01234567"
+      }
+    }
+  ]
+}
+`,
+		},
+		{
+			name:  "remove passes stdin and stdout",
+			args:  []string{"remove", "-", "alpha"},
+			stdin: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}, {"name": "local", "type": "dir", "dir": {"path": "./extracted/local"}}]}`,
+			wantStdout: `{
+  "sources": [
+    {
+      "name": "local",
+      "type": "dir",
+      "dir": {
+        "path": "./extracted/local"
+      }
+    }
+  ]
+}
+`,
+		},
+		{
+			name:     "remove names itself in its error",
+			args:     []string{"remove", "LOCK", "beta", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}, {"name": "local", "type": "dir", "dir": {"path": "./extracted/local"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}, {"name": "local", "type": "dir", "dir": {"path": "./extracted/local"}}]}`,
+			wantErr:  `db lock remove: no source named "beta"`,
+		},
+		{
+			name:     "remove refuses an argument more",
+			args:     []string{"remove", "LOCK", "alpha", "local", "-w"},
+			lock:     `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}, {"name": "local", "type": "dir", "dir": {"path": "./extracted/local"}}]}`,
+			wantLock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}, {"name": "local", "type": "dir", "dir": {"path": "./extracted/local"}}]}`,
+			wantErr:  "accepts 2 arg(s), received 3",
+		},
+		{
 			name: "set passes the source, the commit, --hold and --write",
 			args: []string{"set", "LOCK", "alpha", "0123456789abcdef0123456789abcdef01234567", "--from", "89abcdef0123456789abcdef0123456789abcdef", "--if-repository", "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "--if-branch", "nightly", "--hold", "--write"},
 			lock: `{"sources": [{"name": "alpha", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", "branch": "nightly", "commit": "89abcdef0123456789abcdef0123456789abcdef"}}]}`,

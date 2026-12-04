@@ -1,5 +1,6 @@
 // Package lockflag holds the flag values of the vuls db lock commands: the
-// expectations, which set and bump share, and the hold of set.
+// expectations, which set and bump share, the hold of set, and the commit of
+// add.
 package lockflag
 
 import (
@@ -28,6 +29,27 @@ func (v *NonEmptyStringValue) Set(s string) error {
 }
 
 func (v *NonEmptyStringValue) Type() string {
+	return "string"
+}
+
+// CommitValue is the value of the --commit of add. It refuses to be set
+// empty: an empty variable is more likely than a wish for a source that
+// follows its branch, which leaving the flag out says.
+type CommitValue string
+
+func (v *CommitValue) String() string {
+	return string(*v)
+}
+
+func (v *CommitValue) Set(s string) error {
+	if s == "" {
+		return errors.New("empty: leave the flag out to follow the branch")
+	}
+	*v = CommitValue(s)
+	return nil
+}
+
+func (v *CommitValue) Type() string {
 	return "string"
 }
 
