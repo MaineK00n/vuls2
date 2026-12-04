@@ -45,6 +45,39 @@ func TestVerify(t *testing.T) {
 			ids: []sourceTypes.SourceID{"alpha", "beta"},
 		},
 		{
+			// A dir has no commit to compare: it is checked by its id only.
+			name: "dir source by its id",
+			db: []string{
+				`{
+					"id": "alpha",
+					"extracted": {"commit": "1111111111111111111111111111111111111111"}
+				}`,
+				`{
+					"id": "local"
+				}`,
+			},
+			lock: Lock{Sources: []Source{
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "local", Type: SourceTypeDir, Dir: &Dir{Path: "./extracted/local"}},
+			}},
+			ids: []sourceTypes.SourceID{"alpha", "local"},
+		},
+		{
+			name: "dir source missing from the db",
+			db: []string{
+				`{
+					"id": "alpha",
+					"extracted": {"commit": "1111111111111111111111111111111111111111"}
+				}`,
+			},
+			lock: Lock{Sources: []Source{
+				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "local", Type: SourceTypeDir, Dir: &Dir{Path: "./extracted/local"}},
+			}},
+			ids:     []sourceTypes.SourceID{"alpha", "local"},
+			wantErr: `local: datasource "local" is not in the db`,
+		},
+		{
 			name: "datasource at another commit",
 			db: []string{
 				`{
