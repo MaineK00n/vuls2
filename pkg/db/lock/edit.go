@@ -36,6 +36,48 @@ func (l Lock) Select(names ...string) (Lock, error) {
 	return selected, nil
 }
 
+// Add adds s to l, before the first source whose name sorts after s's, so
+// that a lock in name order stays in name order: where s goes matters, as
+// the db lists a vulnerability's sources in the order of the lock. A source
+// with the name of s is refused, and so is a lock with s added that does not
+// validate, such as one where two dotgits name the same repository. l is
+// left as it was.
+func (l Lock) Add(s Source) (Lock, error) {
+	if err := l.Validate(); err != nil {
+		return Lock{}, errors.Wrap(err, "validate lock")
+	}
+	if slices.ContainsFunc(l.Sources, func(t Source) bool { return t.Name == s.Name }) {
+		return Lock{}, errors.Errorf("a source named %q already exists", s.Name)
+	}
+
+	i := slices.IndexFunc(l.Sources, func(t Source) bool { return t.Name > s.Name })
+	if i < 0 {
+		i = len(l.Sources)
+	}
+	added := Lock{Sources: slices.Insert(slices.Clone(l.Sources), i, s)}
+	if err := added.Validate(); err != nil {
+		return Lock{}, errors.Wrapf(err, "validate lock with %q added", s.Name)
+	}
+	return added, nil
+}
+
+// Remove removes the source name from l, and returns the source removed. The
+// only source of l is not removed: a lock has at least one. l is left as it
+// was.
+func (l Lock) Remove(name string) (Lock, Source, error) {
+	if err := l.Validate(); err != nil {
+		return Lock{}, Source{}, errors.Wrap(err, "validate lock")
+	}
+	i := slices.IndexFunc(l.Sources, func(s Source) bool { return s.Name == name })
+	if i < 0 {
+		return Lock{}, Source{}, errors.Errorf("no source named %q", name)
+	}
+	if len(l.Sources) == 1 {
+		return Lock{}, Source{}, errors.Errorf("%s is the only source: a lock has at least one", name)
+	}
+	return Lock{Sources: slices.Delete(slices.Clone(l.Sources), i, i+1)}, l.Sources[i], nil
+}
+
 // Expect is a dotgit source as the caller judged it. A field left empty
 // expects nothing; one that is set has to equal the source's, so that a
 // write judged against the source as it was is refused once the source has
