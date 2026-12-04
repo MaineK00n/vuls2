@@ -333,8 +333,9 @@ func checkout(workdir, name string, d Dotgit) (string, sourceTypes.SourceID, str
 	// full hash for the commit of that hash, or the reverse, and fall back
 	// from a missing branch to a tag of its name. ^{object} names the object
 	// the revision does, so that pull tells an object that is not there
-	// from one that is there but no commit, such as a tree, as it does for
-	// a bare hash; ^{commit} would name neither.
+	// from one that is there but is no commit, such as a tree, as it does
+	// for a bare hash: with ^{commit}, it would take a tree for an object
+	// that is not there.
 	revision, at := d.Commit, d.Commit
 	if d.Commit == "" {
 		revision, at = fmt.Sprintf("refs/heads/%s", d.Branch), fmt.Sprintf("the head of branch %s", d.Branch)
