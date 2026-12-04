@@ -34,10 +34,10 @@ func NewCmd() *cobra.Command {
 		Short: "add a source to a lock, in name order",
 		Long: heredoc.Doc(`
 		Add the source <name> to the lock, before the first source whose name
-		sorts after it, so that a lock in name order stays in name order:
-		where it goes matters, as the db lists a vulnerability's sources in
-		the order of the lock. The lock is printed, or written over the lock
-		file with -w.
+		sorts after it, so that a lock in name order stays in name order.
+		Where it goes matters: vuls db build adds the sources in the order of
+		the lock, and a vulnerability lists its sources last added first. The
+		lock is printed, or written over the lock file with -w.
 
 		A dotgit source (--type dotgit, the default) is pulled from
 		--repository, an OCI reference with a tag, and checked out at
