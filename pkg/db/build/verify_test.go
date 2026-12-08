@@ -13,6 +13,7 @@ import (
 
 	dbAdd "github.com/MaineK00n/vuls2/pkg/db/add"
 	dbInit "github.com/MaineK00n/vuls2/pkg/db/init"
+	dbLock "github.com/MaineK00n/vuls2/pkg/db/lock"
 	"github.com/MaineK00n/vuls2/pkg/db/session"
 )
 
@@ -22,7 +23,7 @@ func TestVerify(t *testing.T) {
 	tests := []struct {
 		name    string
 		db      []string // datasource.json of each source added to the db
-		lock    Lock
+		lock    dbLock.Lock
 		ids     []sourceTypes.SourceID
 		wantErr string
 	}{
@@ -38,9 +39,9 @@ func TestVerify(t *testing.T) {
 					"extracted": {"commit": "2222222222222222222222222222222222222222"}
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
-				{Name: "beta", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "2222222222222222222222222222222222222222"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "beta", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "2222222222222222222222222222222222222222"}},
 			}},
 			ids: []sourceTypes.SourceID{"alpha", "beta"},
 		},
@@ -56,9 +57,9 @@ func TestVerify(t *testing.T) {
 					"id": "local"
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
-				{Name: "local", Type: SourceTypeDir, Dir: &Dir{Path: "./extracted/local"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: "./extracted/local"}},
 			}},
 			ids: []sourceTypes.SourceID{"alpha", "local"},
 		},
@@ -70,9 +71,9 @@ func TestVerify(t *testing.T) {
 					"extracted": {"commit": "1111111111111111111111111111111111111111"}
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
-				{Name: "local", Type: SourceTypeDir, Dir: &Dir{Path: "./extracted/local"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "local", Type: dbLock.SourceTypeDir, Dir: &dbLock.Dir{Path: "./extracted/local"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha", "local"},
 			wantErr: `local: datasource "local" is not in the db`,
@@ -85,8 +86,8 @@ func TestVerify(t *testing.T) {
 					"extracted": {"commit": "2222222222222222222222222222222222222222"}
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha"},
 			wantErr: `alpha: datasource "alpha" has commit "2222222222222222222222222222222222222222", lock has "1111111111111111111111111111111111111111"`,
@@ -98,8 +99,8 @@ func TestVerify(t *testing.T) {
 					"id": "alpha"
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha"},
 			wantErr: `alpha: datasource "alpha" has commit "", lock has "1111111111111111111111111111111111111111"`,
@@ -112,9 +113,9 @@ func TestVerify(t *testing.T) {
 					"extracted": {"commit": "1111111111111111111111111111111111111111"}
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
-				{Name: "beta", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "2222222222222222222222222222222222222222"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "beta", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "2222222222222222222222222222222222222222"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha", "beta"},
 			wantErr: `beta: datasource "beta" is not in the db`,
@@ -131,8 +132,8 @@ func TestVerify(t *testing.T) {
 					"extracted": {"commit": "2222222222222222222222222222222222222222"}
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha"},
 			wantErr: "db has 2 datasources, lock has 1",
@@ -145,9 +146,9 @@ func TestVerify(t *testing.T) {
 					"extracted": {"commit": "1111111111111111111111111111111111111111"}
 				}`,
 			},
-			lock: Lock{Sources: []Source{
-				{Name: "alpha", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
-				{Name: "delta", Type: SourceTypeDotgit, Dotgit: &Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+			lock: dbLock.Lock{Sources: []dbLock.Source{
+				{Name: "alpha", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
+				{Name: "delta", Type: dbLock.SourceTypeDotgit, Dotgit: &dbLock.Dotgit{Commit: "1111111111111111111111111111111111111111"}},
 			}},
 			ids:     []sourceTypes.SourceID{"alpha", "alpha"},
 			wantErr: `alpha and delta both have datasource id "alpha"`,

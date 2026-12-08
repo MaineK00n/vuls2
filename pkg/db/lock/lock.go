@@ -1,7 +1,12 @@
-package build
+// Package lock is the lock file that vuls db build builds a db from: its
+// format, and its reads, changes and writes. The commands of vuls db lock,
+// which read, change and check one, are its subpackages show, set, bump and
+// verify.
+package lock
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"io"
 	"regexp"
 	"strings"
@@ -120,9 +125,9 @@ func validBranchName(name string) bool {
 	return true
 }
 
-// ReadLock parses and validates a lock. Unknown members are rejected so a
+// Read parses and validates a lock. Unknown members are rejected so a
 // typo in a hand-edited lock fails here rather than being silently ignored.
-func ReadLock(r io.Reader) (Lock, error) {
+func Read(r io.Reader) (Lock, error) {
 	var l Lock
 	if err := json.UnmarshalRead(r, &l, json.RejectUnknownMembers(true)); err != nil {
 		return Lock{}, errors.Wrap(err, "unmarshal lock")
@@ -180,6 +185,31 @@ func (l Lock) Validate() error {
 		}
 	}
 
+	return nil
+}
+
+// Pinned validates l and checks that every source of l is a dotgit with a
+// commit, which builds the same data for as long as its commit stays on its
+// branch. A dir holds whatever is on disk at the build, and a dotgit without
+// a commit follows its branch, so neither is pinned.
+func (l Lock) Pinned() error {
+	if err := l.Validate(); err != nil {
+		return errors.Wrap(err, "validate lock")
+	}
+
+	var unpinned []string
+	for _, s := range l.Sources {
+		switch {
+		case s.Type == SourceTypeDotgit && s.Dotgit != nil && s.Dotgit.Commit != "":
+		case s.Type == SourceTypeDotgit:
+			unpinned = append(unpinned, fmt.Sprintf("%s (a dotgit without a commit)", s.Name))
+		default:
+			unpinned = append(unpinned, fmt.Sprintf("%s (type %q)", s.Name, s.Type))
+		}
+	}
+	if len(unpinned) > 0 {
+		return errors.Errorf("not pinned: %s", strings.Join(unpinned, ", "))
+	}
 	return nil
 }
 

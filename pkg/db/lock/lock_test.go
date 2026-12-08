@@ -1,4 +1,4 @@
-package build_test
+package lock_test
 
 import (
 	"strings"
@@ -6,14 +6,14 @@ import (
 
 	"github.com/google/go-cmp/cmp"
 
-	"github.com/MaineK00n/vuls2/pkg/db/build"
+	"github.com/MaineK00n/vuls2/pkg/db/lock"
 )
 
-func TestReadLock(t *testing.T) {
+func TestRead(t *testing.T) {
 	tests := []struct {
 		name    string
 		in      string
-		want    build.Lock
+		want    lock.Lock
 		wantErr bool
 	}{
 		{
@@ -24,10 +24,10 @@ func TestReadLock(t *testing.T) {
 					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
-					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "redhat-vex-v1-rhel", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				},
 			},
 		},
@@ -39,10 +39,10 @@ func TestReadLock(t *testing.T) {
 					{"name": "test", "type": "dotgit", "dotgit": {"repository": "ghcr.io/example/fork:test-tag", "branch": "main", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "127.0.0.1:5000/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"}},
-					{Name: "test", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/example/fork:test-tag", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "127.0.0.1:5000/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "test", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/example/fork:test-tag", Branch: "main", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				},
 			},
 		},
@@ -54,10 +54,10 @@ func TestReadLock(t *testing.T) {
 					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "main", "commit": "89abcdef0123456789abcdef0123456789abcdef"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
-					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "redhat-vex-v1-rhel", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef"}},
 				},
 			},
 		},
@@ -72,11 +72,11 @@ func TestReadLock(t *testing.T) {
 					{"name": "ubuntu-cve-tracker", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly"}},
-					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "main"}},
-					{Name: "ubuntu-cve-tracker", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly"}},
+					{Name: "redhat-vex-v1-rhel", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "main"}},
+					{Name: "ubuntu-cve-tracker", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-ubuntu-cve-tracker", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				},
 			},
 		},
@@ -100,11 +100,11 @@ func TestReadLock(t *testing.T) {
 					{"name": "redhat-vex-v1-rhel", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
-					{Name: "alma-osv", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-osv", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
-					{Name: "redhat-vex-v1-rhel", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567", Hold: true}},
+					{Name: "alma-osv", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-osv", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "redhat-vex-v1-rhel", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-redhat-vex-v1-rhel", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
 				},
 			},
 		},
@@ -115,8 +115,8 @@ func TestReadLock(t *testing.T) {
 					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "release/v1", "commit": "0123456789abcdef0123456789abcdef01234567"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "release/v1", Commit: "0123456789abcdef0123456789abcdef01234567"}}},
+			want: lock.Lock{
+				Sources: []lock.Source{{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "release/v1", Commit: "0123456789abcdef0123456789abcdef01234567"}}},
 			},
 		},
 		{
@@ -328,11 +328,11 @@ func TestReadLock(t *testing.T) {
 					{"name": "other-source", "type": "dir", "dir": {"path": "/srv/extracted/other-source"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
-					{Name: "new-source", Type: build.SourceTypeDir, Dir: &build.Dir{Path: "./extracted/new-source"}},
-					{Name: "other-source", Type: build.SourceTypeDir, Dir: &build.Dir{Path: "/srv/extracted/other-source"}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+					{Name: "new-source", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/new-source"}},
+					{Name: "other-source", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "/srv/extracted/other-source"}},
 				},
 			},
 		},
@@ -346,9 +346,9 @@ func TestReadLock(t *testing.T) {
 					{"name": "new-source", "type": "dir", "dir": {"path": "./extracted/new-source"}, "dotgit": {"repository": "not a reference", "branch": "nightly~1"}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "new-source", Type: build.SourceTypeDir, Dir: &build.Dir{Path: "./extracted/new-source"}, Dotgit: &build.Dotgit{Repository: "not a reference", Branch: "nightly~1"}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "new-source", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/new-source"}, Dotgit: &lock.Dotgit{Repository: "not a reference", Branch: "nightly~1"}},
 				},
 			},
 		},
@@ -359,9 +359,9 @@ func TestReadLock(t *testing.T) {
 					{"name": "alma-errata", "type": "dotgit", "dotgit": {"repository": "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", "branch": "nightly", "commit": "0123456789abcdef0123456789abcdef01234567"}, "dir": {"path": ""}}
 				]
 			}`,
-			want: build.Lock{
-				Sources: []build.Source{
-					{Name: "alma-errata", Type: build.SourceTypeDotgit, Dotgit: &build.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}, Dir: &build.Dir{Path: ""}},
+			want: lock.Lock{
+				Sources: []lock.Source{
+					{Name: "alma-errata", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alma-errata", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}, Dir: &lock.Dir{Path: ""}},
 				},
 			},
 		},
@@ -629,15 +629,59 @@ func TestReadLock(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := build.ReadLock(strings.NewReader(tt.in))
+			got, err := lock.Read(strings.NewReader(tt.in))
 			if (err != nil) != tt.wantErr {
-				t.Fatalf("ReadLock() error = %v, wantErr %v", err, tt.wantErr)
+				t.Fatalf("Read() error = %v, wantErr %v", err, tt.wantErr)
 			}
 			if tt.wantErr {
 				return
 			}
 			if diff := cmp.Diff(tt.want, got); diff != "" {
-				t.Errorf("ReadLock() mismatch (-want +got):\n%s", diff)
+				t.Errorf("Read() mismatch (-want +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+func TestLock_Pinned(t *testing.T) {
+	tests := []struct {
+		name    string
+		in      lock.Lock
+		wantErr string
+	}{
+		{
+			name: "dotgits with commits",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main", Commit: "89abcdef0123456789abcdef0123456789abcdef", Hold: true}},
+			}},
+		},
+		{
+			name: "a dotgit that follows its branch and a dir",
+			in: lock.Lock{Sources: []lock.Source{
+				{Name: "alpha", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-alpha", Branch: "nightly", Commit: "0123456789abcdef0123456789abcdef01234567"}},
+				{Name: "beta", Type: lock.SourceTypeDotgit, Dotgit: &lock.Dotgit{Repository: "ghcr.io/vulsio/vuls-data-db:vuls-data-extracted-beta", Branch: "main"}},
+				{Name: "local", Type: lock.SourceTypeDir, Dir: &lock.Dir{Path: "./extracted/local"}},
+			}},
+			wantErr: `not pinned: beta (a dotgit without a commit), local (type "dir")`,
+		},
+		{
+			name:    "an invalid lock",
+			in:      lock.Lock{},
+			wantErr: "validate lock: sources is empty",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.in.Pinned()
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Errorf("Pinned() error = %v", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tt.wantErr {
+				t.Errorf("Pinned() error = %v, wantErr %q", err, tt.wantErr)
 			}
 		})
 	}
