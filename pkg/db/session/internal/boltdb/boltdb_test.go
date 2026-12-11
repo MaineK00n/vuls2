@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1850,4 +1851,42 @@ func TestUnmarshalSources(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The decoders behind unmarshalSources are reused, so a decode must not see
+// what an earlier one, failed or not, left behind, even when run concurrently.
+func TestUnmarshalSources_Reuse(t *testing.T) {
+	inputs := []struct {
+		bs      string
+		want    map[sourceTypes.SourceID]map[string]string
+		wantErr bool
+	}{
+		{bs: `{"a":{"x":"1"},"b":{"y":`, wantErr: true},
+		{bs: `{"a":{"x":"1"},"b":{"y":"2"}}`, want: map[sourceTypes.SourceID]map[string]string{"b": {"y": "2"}}},
+		{bs: `{"b":{"y":"3"}} {}`, wantErr: true},
+		{bs: `{"c":{"z":"4"}}`, want: map[sourceTypes.SourceID]map[string]string{}},
+		{bs: `{"b":{"y":"5","w":"6"}}`, want: map[sourceTypes.SourceID]map[string]string{"b": {"y": "5", "w": "6"}}},
+	}
+
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Go(func() {
+			for i := range 100 {
+				in := inputs[(g+i)%len(inputs)]
+				got, err := boltdb.UnmarshalSources[map[string]string]([]byte(in.bs), []sourceTypes.SourceID{"b"})
+				if (err != nil) != in.wantErr {
+					t.Errorf("unmarshalSources(%s) error = %v, wantErr %v", in.bs, err, in.wantErr)
+					return
+				}
+				if in.wantErr {
+					continue
+				}
+				if diff := cmp.Diff(in.want, got); diff != "" {
+					t.Errorf("unmarshalSources(%s). (-expected +got):\n%s", in.bs, diff)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
