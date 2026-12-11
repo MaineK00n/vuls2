@@ -1,8 +1,11 @@
 package boltdb
 
 import (
+	"bytes"
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
+	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -927,7 +930,8 @@ func (c *Connection) GetRoot(id dataTypes.RootID) (dbTypes.VulnerabilityData, er
 	return d, nil
 }
 
-func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
+// GetAdvisory decodes only the given sources of id, or every source when none is given.
+func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID, sources ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
 	var m map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory
 	if err := c.conn.View(func(tx *bolt.Tx) error {
 		vb := tx.Bucket([]byte("vulnerability"))
@@ -945,7 +949,9 @@ func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID) (map[source
 			return errors.Wrapf(dbTypes.ErrNotFoundAdvisory, "%q not found", fmt.Sprintf("vulnerability -> advisory -> %s", id))
 		}
 
-		if err := util.Unmarshal(bs, &m); err != nil {
+		var err error
+		m, err = unmarshalSources[map[dataTypes.RootID][]advisoryTypes.Advisory](bs, sources)
+		if err != nil {
 			return errors.Wrapf(err, "unmarshal %q", fmt.Sprintf("vulnerability -> advisory -> %s", id))
 		}
 
@@ -956,7 +962,8 @@ func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID) (map[source
 	return m, nil
 }
 
-func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.VulnerabilityID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
+// GetVulnerability decodes only the given sources of id, or every source when none is given.
+func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.VulnerabilityID, sources ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
 	var m map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability
 	if err := c.conn.View(func(tx *bolt.Tx) error {
 		vb := tx.Bucket([]byte("vulnerability"))
@@ -974,13 +981,71 @@ func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.Vulnerability
 			return errors.Wrapf(dbTypes.ErrNotFoundVulnerability, "%q not found", fmt.Sprintf("vulnerability -> vulnerability -> %s", id))
 		}
 
-		if err := util.Unmarshal(bs, &m); err != nil {
+		var err error
+		m, err = unmarshalSources[map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability](bs, sources)
+		if err != nil {
 			return errors.Wrapf(err, "unmarshal %q", fmt.Sprintf("vulnerability -> vulnerability -> %s", id))
 		}
 
 		return nil
 	}); err != nil {
 		return nil, errors.WithStack(err)
+	}
+	return m, nil
+}
+
+// unmarshalSources decodes the top-level keys in sources of a JSON object
+// keyed by SourceID, or every key when sources is empty. The values of the
+// other keys are skipped without being decoded.
+func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, error) {
+	if len(sources) == 0 {
+		var m map[sourceTypes.SourceID]V
+		if err := util.Unmarshal(bs, &m); err != nil {
+			return nil, errors.Wrap(err, "unmarshal")
+		}
+		return m, nil
+	}
+
+	dec := jsontext.NewDecoder(bytes.NewReader(bs))
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return nil, errors.Wrap(err, "read token")
+	}
+	switch tok.Kind() {
+	case 'n':
+		return nil, nil
+	case '{':
+	default:
+		return nil, errors.Errorf("unexpected token. expected: %q, actual: %q", []jsontext.Kind{'{', 'n'}, tok.Kind())
+	}
+
+	m := make(map[sourceTypes.SourceID]V, len(sources))
+	for dec.PeekKind() != '}' {
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return nil, errors.Wrap(err, "read key")
+		}
+		sid := sourceTypes.SourceID(tok.String())
+		if !slices.Contains(sources, sid) {
+			if err := dec.SkipValue(); err != nil {
+				return nil, errors.Wrapf(err, "skip %s", sid)
+			}
+			continue
+		}
+		var v V
+		if err := json.UnmarshalDecode(dec, &v); err != nil {
+			return nil, errors.Wrapf(err, "unmarshal %s", sid)
+		}
+		m[sid] = v
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return nil, errors.Wrap(err, "read token")
+	}
+	switch _, err := dec.ReadToken(); {
+	case err == nil:
+		return nil, errors.New("unexpected data after the top-level value")
+	case !errors.Is(err, io.EOF):
+		return nil, errors.Wrap(err, "read token")
 	}
 	return m, nil
 }

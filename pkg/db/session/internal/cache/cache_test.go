@@ -52,249 +52,182 @@ func TestCache_Close(t *testing.T) {
 	}
 }
 
-func TestCache_LoadAdvisory(t *testing.T) {
-	type args struct {
-		key advisoryContentTypes.AdvisoryID
+func advisories(id advisoryContentTypes.AdvisoryID, sources ...sourceTypes.SourceID) map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory {
+	m := make(map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, len(sources))
+	for _, sid := range sources {
+		m[sid] = map[dataTypes.RootID][]advisoryTypes.Advisory{
+			"root1": {{Content: advisoryContentTypes.Content{ID: id}}},
+		}
 	}
-	type want struct {
-		am map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory
-		ok bool
-	}
-	tests := []struct {
-		name string
-		args args
-		want want
-	}{
-		{
-			name: "existing key",
-			args: args{
-				key: "key1",
-			},
-			want: want{
-				am: map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory{
-					"source1": {
-						"root1": {
-							{
-								Content: advisoryContentTypes.Content{
-									ID: "key1",
-								},
-							},
-						},
-					},
-				},
-				ok: true,
-			},
-		},
-		{
-			name: "non-existing key",
-			args: args{
-				key: "key3",
-			},
-			want: want{
-				am: nil,
-				ok: false,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := cache.New()
-			c.StoreAdvisory("key1", map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory{
-				"source1": {
-					"root1": {
-						{
-							Content: advisoryContentTypes.Content{
-								ID: "key1",
-							},
-						},
-					},
-				},
-			})
-			c.StoreAdvisory("key2", map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory{
-				"source1": {
-					"root1": {
-						{
-							Content: advisoryContentTypes.Content{
-								ID: "key2",
-							},
-						},
-					},
-				},
-			})
-
-			got1, got2 := c.LoadAdvisory(tt.args.key)
-			if diff := cmp.Diff(tt.want.am, got1); diff != "" {
-				t.Errorf("Cache.LoadAdvisory() fist value. (-expected +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tt.want.ok, got2); diff != "" {
-				t.Errorf("Cache.LoadAdvisory() second value. (-expected +got):\n%s", diff)
-			}
-		})
-	}
+	return m
 }
 
-func TestCache_StoreAdvisory(t *testing.T) {
-	type args struct {
-		key   advisoryContentTypes.AdvisoryID
+func TestCache_Advisory(t *testing.T) {
+	type store struct {
+		sources []sourceTypes.SourceID
+		value   map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory
+	}
+	type want struct {
 		value map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory
+		ok    bool
 	}
 	tests := []struct {
-		name string
-		args args
+		name    string
+		stores  []store
+		sources []sourceTypes.SourceID
+		want    want
 	}{
 		{
-			name: "happy",
-			args: args{
-				key: "advisory1",
-				value: map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory{
-					"source1": {
-						"root1": {
-							{
-								Content: advisoryContentTypes.Content{
-									ID: "key1",
-								},
-							},
-						},
-					},
-				},
+			name:    "empty",
+			sources: nil,
+			want:    want{ok: false},
+		},
+		{
+			name:    "all sources stored, all sources loaded",
+			stores:  []store{{sources: nil, value: advisories("key1", "source1", "source2")}},
+			sources: nil,
+			want:    want{value: advisories("key1", "source1", "source2"), ok: true},
+		},
+		{
+			name:    "all sources stored, one source loaded",
+			stores:  []store{{sources: nil, value: advisories("key1", "source1", "source2")}},
+			sources: []sourceTypes.SourceID{"source2"},
+			want:    want{value: advisories("key1", "source2"), ok: true},
+		},
+		{
+			name:    "all sources stored, a source the ID does not have is absent",
+			stores:  []store{{sources: nil, value: advisories("key1", "source1")}},
+			sources: []sourceTypes.SourceID{"source1", "source3"},
+			want:    want{value: advisories("key1", "source1"), ok: true},
+		},
+		{
+			name:    "narrowed store does not satisfy an all-sources load",
+			stores:  []store{{sources: []sourceTypes.SourceID{"source1"}, value: advisories("key1", "source1")}},
+			sources: nil,
+			want:    want{ok: false},
+		},
+		{
+			name:    "narrowed store, missing source is cached as absent",
+			stores:  []store{{sources: []sourceTypes.SourceID{"source1", "source3"}, value: advisories("key1", "source1")}},
+			sources: []sourceTypes.SourceID{"source1", "source3"},
+			want:    want{value: advisories("key1", "source1"), ok: true},
+		},
+		{
+			name:    "narrowed store, partly cached load misses",
+			stores:  []store{{sources: []sourceTypes.SourceID{"source1"}, value: advisories("key1", "source1")}},
+			sources: []sourceTypes.SourceID{"source1", "source2"},
+			want:    want{ok: false},
+		},
+		{
+			name: "narrowed stores add up",
+			stores: []store{
+				{sources: []sourceTypes.SourceID{"source1"}, value: advisories("key1", "source1")},
+				{sources: []sourceTypes.SourceID{"source2"}, value: advisories("key1", "source2")},
 			},
+			sources: []sourceTypes.SourceID{"source1", "source2"},
+			want:    want{value: advisories("key1", "source1", "source2"), ok: true},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := cache.New()
-			c.StoreAdvisory(tt.args.key, tt.args.value)
-
-			got, ok := c.LoadAdvisory(tt.args.key)
-			if !ok {
-				t.Errorf("Cache.LoadAdvisory() ok = false, want true")
+			for _, s := range tt.stores {
+				c.StoreAdvisory("key1", s.sources, s.value)
 			}
-			if diff := cmp.Diff(tt.args.value, got); diff != "" {
-				t.Errorf("Cache.LoadAdvisory() value. (-expected +got):\n%s", diff)
+			c.StoreAdvisory("key2", nil, advisories("key2", "source1", "source2"))
+
+			got, ok := c.LoadAdvisory("key1", tt.sources)
+			if ok != tt.want.ok {
+				t.Errorf("Cache.LoadAdvisory() ok = %v, want %v", ok, tt.want.ok)
+			}
+			if !ok {
+				return
+			}
+			if diff := cmp.Diff(tt.want.value, got); diff != "" {
+				t.Errorf("Cache.LoadAdvisory(). (-expected +got):\n%s", diff)
 			}
 		})
 	}
 }
 
-func TestCache_LoadVulnerability(t *testing.T) {
-	type args struct {
-		key vulnerabilityContentTypes.VulnerabilityID
+func vulnerabilities(id vulnerabilityContentTypes.VulnerabilityID, sources ...sourceTypes.SourceID) map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability {
+	m := make(map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, len(sources))
+	for _, sid := range sources {
+		m[sid] = map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability{
+			"root1": {{Content: vulnerabilityContentTypes.Content{ID: id}}},
+		}
+	}
+	return m
+}
+
+func TestCache_Vulnerability(t *testing.T) {
+	type store struct {
+		sources []sourceTypes.SourceID
+		value   map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability
 	}
 	type want struct {
-		vm map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability
-		ok bool
-	}
-	tests := []struct {
-		name string
-		args args
-		want want
-	}{
-		{
-			name: "existing key",
-			args: args{
-				key: "vuln2",
-			},
-			want: want{
-				vm: map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability{
-					"source1": {
-						"root1": {
-							{
-								Content: vulnerabilityContentTypes.Content{
-									ID: "vuln2",
-								},
-							},
-						},
-					},
-				},
-				ok: true,
-			},
-		},
-		{
-			name: "non-existing key",
-			args: args{
-				key: "vuln3",
-			},
-			want: want{
-				vm: nil,
-				ok: false,
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			c := cache.New()
-			c.StoreVulnerability("vuln1", map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability{
-				"source1": {
-					"root1": {
-						{
-							Content: vulnerabilityContentTypes.Content{
-								ID: "vuln1",
-							},
-						},
-					},
-				},
-			})
-			c.StoreVulnerability("vuln2", map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability{
-				"source1": {
-					"root1": {
-						{
-							Content: vulnerabilityContentTypes.Content{
-								ID: "vuln2",
-							},
-						},
-					},
-				},
-			})
-
-			got1, got2 := c.LoadVulnerability(tt.args.key)
-			if diff := cmp.Diff(tt.want.vm, got1); diff != "" {
-				t.Errorf("Cache.LoadVulnerability() first value. (-expected +got):\n%s", diff)
-			}
-			if diff := cmp.Diff(tt.want.ok, got2); diff != "" {
-				t.Errorf("Cache.LoadVulnerability() second value. (-expected +got):\n%s", diff)
-			}
-		})
-	}
-}
-
-func TestCache_StoreVulnerability(t *testing.T) {
-	type args struct {
-		key   vulnerabilityContentTypes.VulnerabilityID
 		value map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability
+		ok    bool
 	}
 	tests := []struct {
-		name string
-		args args
+		name    string
+		stores  []store
+		sources []sourceTypes.SourceID
+		want    want
 	}{
 		{
-			name: "happy",
-			args: args{
-				key: "vulnerability1",
-				value: map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability{
-					"source1": {
-						"root1": {
-							{
-								Content: vulnerabilityContentTypes.Content{
-									ID: "vuln1",
-								},
-							},
-						},
-					},
-				},
-			},
+			name:    "empty",
+			sources: nil,
+			want:    want{ok: false},
+		},
+		{
+			name:    "all sources stored, all sources loaded",
+			stores:  []store{{sources: nil, value: vulnerabilities("key1", "source1", "source2")}},
+			sources: nil,
+			want:    want{value: vulnerabilities("key1", "source1", "source2"), ok: true},
+		},
+		{
+			name:    "all sources stored, one source loaded",
+			stores:  []store{{sources: nil, value: vulnerabilities("key1", "source1", "source2")}},
+			sources: []sourceTypes.SourceID{"source2"},
+			want:    want{value: vulnerabilities("key1", "source2"), ok: true},
+		},
+		{
+			name:    "narrowed store does not satisfy an all-sources load",
+			stores:  []store{{sources: []sourceTypes.SourceID{"source1"}, value: vulnerabilities("key1", "source1")}},
+			sources: nil,
+			want:    want{ok: false},
+		},
+		{
+			name:    "narrowed store, missing source is cached as absent",
+			stores:  []store{{sources: []sourceTypes.SourceID{"source1", "source3"}, value: vulnerabilities("key1", "source1")}},
+			sources: []sourceTypes.SourceID{"source1", "source3"},
+			want:    want{value: vulnerabilities("key1", "source1"), ok: true},
+		},
+		{
+			name:    "narrowed store, partly cached load misses",
+			stores:  []store{{sources: []sourceTypes.SourceID{"source1"}, value: vulnerabilities("key1", "source1")}},
+			sources: []sourceTypes.SourceID{"source1", "source2"},
+			want:    want{ok: false},
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			c := cache.New()
-			c.StoreVulnerability(tt.args.key, tt.args.value)
-
-			got, ok := c.LoadVulnerability(tt.args.key)
-			if !ok {
-				t.Errorf("Cache.LoadVulnerability() ok = false, want true")
+			for _, s := range tt.stores {
+				c.StoreVulnerability("key1", s.sources, s.value)
 			}
-			if diff := cmp.Diff(tt.args.value, got); diff != "" {
-				t.Errorf("Cache.LoadVulnerability() value. (-expected +got):\n%s", diff)
+			c.StoreVulnerability("key2", nil, vulnerabilities("key2", "source1", "source2"))
+
+			got, ok := c.LoadVulnerability("key1", tt.sources)
+			if ok != tt.want.ok {
+				t.Errorf("Cache.LoadVulnerability() ok = %v, want %v", ok, tt.want.ok)
+			}
+			if !ok {
+				return
+			}
+			if diff := cmp.Diff(tt.want.value, got); diff != "" {
+				t.Errorf("Cache.LoadVulnerability(). (-expected +got):\n%s", diff)
 			}
 		})
 	}

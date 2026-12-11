@@ -1924,7 +1924,7 @@ func TestSession_GetAdvisory(t *testing.T) {
 				defer s.Cache().Close()
 
 				for k, v := range tt.cache {
-					s.Cache().StoreAdvisory(k, v)
+					s.Cache().StoreAdvisory(k, nil, v)
 				}
 			}
 
@@ -1938,7 +1938,7 @@ func TestSession_GetAdvisory(t *testing.T) {
 			}
 
 			if tt.config.WithCache {
-				m, ok := s.Cache().LoadAdvisory(tt.args.id)
+				m, ok := s.Cache().LoadAdvisory(tt.args.id, nil)
 				if !ok {
 					t.Errorf("Conn.GetAdvisory() no cache set")
 				}
@@ -2092,7 +2092,7 @@ func TestSession_GetVulnerability(t *testing.T) {
 				defer s.Cache().Close()
 
 				for k, v := range tt.cache {
-					s.Cache().StoreVulnerability(k, v)
+					s.Cache().StoreVulnerability(k, nil, v)
 				}
 			}
 
@@ -2106,7 +2106,7 @@ func TestSession_GetVulnerability(t *testing.T) {
 			}
 
 			if tt.config.WithCache {
-				m, ok := s.Cache().LoadVulnerability(tt.args.id)
+				m, ok := s.Cache().LoadVulnerability(tt.args.id, nil)
 				if !ok {
 					t.Errorf("Conn.GetVulnerability() no cache set")
 				}
