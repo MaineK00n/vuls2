@@ -18,10 +18,10 @@ func (s *Session) SetCache(cache *cache.Cache) {
 	s.cache = cache
 }
 
-func (s Session) GetAdvisory(id advisoryContentTypes.AdvisoryID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
-	return s.getAdvisory(id)
+func (s Session) GetAdvisory(id advisoryContentTypes.AdvisoryID, sources ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
+	return s.getAdvisory(id, sources)
 }
 
-func (s Session) GetVulnerability(id vulnerabilityContentTypes.VulnerabilityID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
-	return s.getVulnerability(id)
+func (s Session) GetVulnerability(id vulnerabilityContentTypes.VulnerabilityID, sources ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
+	return s.getVulnerability(id, sources)
 }
