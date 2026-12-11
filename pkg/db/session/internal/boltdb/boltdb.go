@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"sync"
 	"maps"
 	"os"
 	"path/filepath"
@@ -1001,6 +1002,13 @@ func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.Vulnerability
 // When narrowed, the object is not checked for duplicate names, as the DB is
 // written by Marshal, which cannot produce them: the check costs about a
 // third of a skip. Of a duplicated wanted key, the last value is kept.
+type pooledDecoder struct {
+	buf bytes.Buffer
+	dec jsontext.Decoder
+}
+
+var decoderPool = sync.Pool{New: func() any { return new(pooledDecoder) }}
+
 func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, error) {
 	if len(sources) == 0 {
 		var m map[sourceTypes.SourceID]V
@@ -1011,8 +1019,18 @@ func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sou
 	}
 
 	// A bytes.Buffer is parsed in place; any other io.Reader is copied into
-	// the decoder's own buffer piece by piece.
-	dec := jsontext.NewDecoder(bytes.NewBuffer(bs), jsontext.AllowDuplicateNames(true))
+	// the decoder's own buffer piece by piece. The decoder is reused, as it
+	// keeps the 4KiB string cache that json allocates on the first string it
+	// decodes; json.Unmarshal reuses its decoders the same way.
+	d := decoderPool.Get().(*pooledDecoder)
+	defer func() {
+		d.buf = bytes.Buffer{}
+		d.dec.Reset(&d.buf)
+		decoderPool.Put(d)
+	}()
+	d.buf = *bytes.NewBuffer(bs)
+	d.dec.Reset(&d.buf, jsontext.AllowDuplicateNames(true))
+	dec := &d.dec
 	tok, err := dec.ReadToken()
 	if err != nil {
 		return nil, errors.Wrap(err, "read token")
