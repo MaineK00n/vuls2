@@ -1,6 +1,8 @@
 package cache_test
 
 import (
+	"fmt"
+	"sync"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
@@ -230,5 +232,43 @@ func TestCache_Vulnerability(t *testing.T) {
 				t.Errorf("Cache.LoadVulnerability(). (-expected +got):\n%s", diff)
 			}
 		})
+	}
+}
+
+func TestCache_Concurrent(t *testing.T) {
+	c := cache.New()
+	sources := []sourceTypes.SourceID{"source1", "source2", "source3"}
+
+	var wg sync.WaitGroup
+	for i := range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for j := range 1000 {
+				id := advisoryContentTypes.AdvisoryID(fmt.Sprintf("key%d", j%10))
+				want := sources[(i+j)%len(sources) : (i+j)%len(sources)+1]
+				if j%7 == 0 {
+					want = nil
+				}
+				if m, ok := c.LoadAdvisory(id, want); ok {
+					for range m {
+					}
+					continue
+				}
+				c.StoreAdvisory(id, want, advisories(id, "source1", "source2"))
+			}
+		}()
+	}
+	wg.Wait()
+
+	for j := range 10 {
+		id := advisoryContentTypes.AdvisoryID(fmt.Sprintf("key%d", j))
+		got, ok := c.LoadAdvisory(id, sources)
+		if !ok {
+			continue
+		}
+		if diff := cmp.Diff(advisories(id, "source1", "source2"), got); diff != "" {
+			t.Errorf("Cache.LoadAdvisory(%s). (-expected +got):\n%s", id, diff)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package cache
 
 import (
+	"maps"
 	"sync"
 
 	dataTypes "github.com/MaineK00n/vuls-data-update/pkg/extract/types/data"
@@ -11,25 +12,25 @@ import (
 	sourceTypes "github.com/MaineK00n/vuls-data-update/pkg/extract/types/source"
 )
 
-// Cache keeps decoded advisories and vulnerabilities per (ID, SourceID), so a
-// lookup narrowed to a few sources holds only those sources instead of every
-// source stored under the ID.
+// Cache keeps decoded advisories and vulnerabilities per ID and, within an ID,
+// per source, so a lookup narrowed to a few sources holds only those sources
+// instead of every source stored under the ID.
 type Cache struct {
 	advisories      *sync.Map
 	vulnerabilities *sync.Map
 }
 
-// key identifies one source of an ID. The zero Source holds the list of every
-// source of the ID, recorded when all of its sources have been stored.
-type key[K comparable] struct {
-	id     K
-	source sourceTypes.SourceID
-}
+// sources is what is cached of one ID.
+type sources[V any] struct {
+	mu sync.RWMutex
 
-// entry is one cached source. present is false when the ID has no such source.
-type entry[V any] struct {
-	value   V
-	present bool
+	// present holds the cached sources that the ID has.
+	present map[sourceTypes.SourceID]V
+	// absent holds the sources that were looked up and that the ID does not have.
+	absent map[sourceTypes.SourceID]struct{}
+	// all is true once every source of the ID is in present, so that a source
+	// outside present is absent.
+	all bool
 }
 
 func New() *Cache {
@@ -83,52 +84,79 @@ func (c *Cache) StoreVulnerability(id vulnerabilityContentTypes.VulnerabilityID,
 	store(c.vulnerabilities, id, sources, m)
 }
 
-func load[K comparable, V any](sm *sync.Map, id K, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, bool) {
-	if len(sources) == 0 {
-		x, ok := sm.Load(key[K]{id: id})
-		if !ok {
-			return nil, false
-		}
-		sources, ok = x.([]sourceTypes.SourceID)
-		if !ok {
-			return nil, false
-		}
+// load returns a new map, as the cached one of the ID may be written to by a
+// later store while the caller reads it.
+func load[K comparable, V any](sm *sync.Map, id K, want []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, bool) {
+	x, ok := sm.Load(id)
+	if !ok {
+		return nil, false
+	}
+	e, ok := x.(*sources[V])
+	if !ok {
+		return nil, false
 	}
 
-	m := make(map[sourceTypes.SourceID]V, len(sources))
-	for _, sid := range sources {
-		x, ok := sm.Load(key[K]{id: id, source: sid})
-		if !ok {
-			// Once every source of id is stored, a source outside the list is absent.
-			if _, all := sm.Load(key[K]{id: id}); all {
-				continue
+	e.mu.RLock()
+	defer e.mu.RUnlock()
+
+	if len(want) == 0 {
+		if !e.all {
+			return nil, false
+		}
+		return maps.Clone(e.present), true
+	}
+
+	// Most IDs have one or two of the wanted sources, so the map is made on
+	// the first one found rather than sized for every wanted source.
+	var m map[sourceTypes.SourceID]V
+	for _, sid := range want {
+		if v, ok := e.present[sid]; ok {
+			if m == nil {
+				m = make(map[sourceTypes.SourceID]V, 1)
 			}
-			return nil, false
+			m[sid] = v
+			continue
 		}
-		e, ok := x.(entry[V])
-		if !ok {
-			return nil, false
+		if _, ok := e.absent[sid]; ok || e.all {
+			continue
 		}
-		if e.present {
-			m[sid] = e.value
-		}
+		return nil, false
 	}
 	return m, true
 }
 
-func store[K comparable, V any](sm *sync.Map, id K, sources []sourceTypes.SourceID, m map[sourceTypes.SourceID]V) {
-	if len(sources) == 0 {
-		all := make([]sourceTypes.SourceID, 0, len(m))
-		for sid, v := range m {
-			sm.Store(key[K]{id: id, source: sid}, entry[V]{value: v, present: true})
-			all = append(all, sid)
-		}
-		sm.Store(key[K]{id: id}, all)
+func store[K comparable, V any](sm *sync.Map, id K, want []sourceTypes.SourceID, m map[sourceTypes.SourceID]V) {
+	x, _ := sm.LoadOrStore(id, &sources[V]{})
+	e, ok := x.(*sources[V])
+	if !ok {
 		return
 	}
 
-	for _, sid := range sources {
-		v, ok := m[sid]
-		sm.Store(key[K]{id: id, source: sid}, entry[V]{value: v, present: ok})
+	e.mu.Lock()
+	defer e.mu.Unlock()
+
+	if e.present == nil {
+		e.present = make(map[sourceTypes.SourceID]V, len(m))
+	}
+
+	if len(want) == 0 {
+		maps.Copy(e.present, m)
+		e.absent = nil
+		e.all = true
+		return
+	}
+
+	for _, sid := range want {
+		if v, ok := m[sid]; ok {
+			e.present[sid] = v
+			continue
+		}
+		if e.all {
+			continue
+		}
+		if e.absent == nil {
+			e.absent = make(map[sourceTypes.SourceID]struct{})
+		}
+		e.absent[sid] = struct{}{}
 	}
 }
