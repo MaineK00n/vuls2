@@ -1807,6 +1807,14 @@ func TestUnmarshalSources(t *testing.T) {
 			want: nil,
 		},
 		{
+			name: "narrowed, null with trailing data",
+			args: args{
+				bs:      `null {}`,
+				sources: []sourceTypes.SourceID{"a"},
+			},
+			wantErr: true,
+		},
+		{
 			name: "narrowed, not an object",
 			args: args{
 				bs:      `["a"]`,

@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
-	"sync"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -1035,38 +1035,39 @@ func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sou
 	if err != nil {
 		return nil, errors.Wrap(err, "read token")
 	}
+	var m map[sourceTypes.SourceID]V
 	switch tok.Kind() {
 	case 'n':
-		return nil, nil
 	case '{':
+		m = make(map[sourceTypes.SourceID]V, len(sources))
+		for dec.PeekKind() != '}' {
+			tok, err := dec.ReadToken()
+			if err != nil {
+				return nil, errors.Wrap(err, "read key")
+			}
+			sid := sourceTypes.SourceID(tok.String())
+			if !slices.Contains(sources, sid) {
+				// ReadValue consumes a whole value in one pass, where SkipValue
+				// reads it token by token; from a bytes.Buffer it does not copy.
+				if _, err := dec.ReadValue(); err != nil {
+					return nil, errors.Wrapf(err, "skip %s", sid)
+				}
+				continue
+			}
+			var v V
+			if err := json.UnmarshalDecode(dec, &v); err != nil {
+				return nil, errors.Wrapf(err, "unmarshal %s", sid)
+			}
+			m[sid] = v
+		}
+		if _, err := dec.ReadToken(); err != nil {
+			return nil, errors.Wrap(err, "read token")
+		}
 	default:
 		return nil, errors.Errorf("unexpected token. expected: %q, actual: %q", []jsontext.Kind{'{', 'n'}, tok.Kind())
 	}
 
-	m := make(map[sourceTypes.SourceID]V, len(sources))
-	for dec.PeekKind() != '}' {
-		tok, err := dec.ReadToken()
-		if err != nil {
-			return nil, errors.Wrap(err, "read key")
-		}
-		sid := sourceTypes.SourceID(tok.String())
-		if !slices.Contains(sources, sid) {
-			// ReadValue consumes a whole value in one pass, where SkipValue
-			// reads it token by token; from a bytes.Buffer it does not copy.
-			if _, err := dec.ReadValue(); err != nil {
-				return nil, errors.Wrapf(err, "skip %s", sid)
-			}
-			continue
-		}
-		var v V
-		if err := json.UnmarshalDecode(dec, &v); err != nil {
-			return nil, errors.Wrapf(err, "unmarshal %s", sid)
-		}
-		m[sid] = v
-	}
-	if _, err := dec.ReadToken(); err != nil {
-		return nil, errors.Wrap(err, "read token")
-	}
+	// Nothing may follow the top-level value, null included.
 	switch _, err := dec.ReadToken(); {
 	case err == nil:
 		return nil, errors.New("unexpected data after the top-level value")
