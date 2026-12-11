@@ -1006,7 +1006,9 @@ func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sou
 		return m, nil
 	}
 
-	dec := jsontext.NewDecoder(bytes.NewReader(bs))
+	// A bytes.Buffer is parsed in place; any other io.Reader is copied into
+	// the decoder's own buffer piece by piece.
+	dec := jsontext.NewDecoder(bytes.NewBuffer(bs))
 	tok, err := dec.ReadToken()
 	if err != nil {
 		return nil, errors.Wrap(err, "read token")
