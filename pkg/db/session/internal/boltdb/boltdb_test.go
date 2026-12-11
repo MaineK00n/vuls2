@@ -1822,6 +1822,14 @@ func TestUnmarshalSources(t *testing.T) {
 			wantErr: true,
 		},
 		{
+			name: "narrowed, duplicate names are not checked and the last wanted value is kept",
+			args: args{
+				bs:      `{"a":{"x":"1","x":"2"},"b":{"y":"1"},"b":{"y":"2"}}`,
+				sources: []sourceTypes.SourceID{"b"},
+			},
+			want: map[sourceTypes.SourceID]map[string]string{"b": {"y": "2"}},
+		},
+		{
 			name: "narrowed, trailing data",
 			args: args{
 				bs:      `{"a":{"x":"1"}} {}`,

@@ -997,6 +997,10 @@ func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.Vulnerability
 // unmarshalSources decodes the top-level keys in sources of a JSON object
 // keyed by SourceID, or every key when sources is empty. The values of the
 // other keys are skipped without being decoded.
+//
+// When narrowed, the object is not checked for duplicate names, as the DB is
+// written by Marshal, which cannot produce them: the check costs about a
+// third of a skip. Of a duplicated wanted key, the last value is kept.
 func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, error) {
 	if len(sources) == 0 {
 		var m map[sourceTypes.SourceID]V
@@ -1008,7 +1012,7 @@ func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sou
 
 	// A bytes.Buffer is parsed in place; any other io.Reader is copied into
 	// the decoder's own buffer piece by piece.
-	dec := jsontext.NewDecoder(bytes.NewBuffer(bs))
+	dec := jsontext.NewDecoder(bytes.NewBuffer(bs), jsontext.AllowDuplicateNames(true))
 	tok, err := dec.ReadToken()
 	if err != nil {
 		return nil, errors.Wrap(err, "read token")
@@ -1029,7 +1033,9 @@ func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sou
 		}
 		sid := sourceTypes.SourceID(tok.String())
 		if !slices.Contains(sources, sid) {
-			if err := dec.SkipValue(); err != nil {
+			// ReadValue consumes a whole value in one pass, where SkipValue
+			// reads it token by token; from a bytes.Buffer it does not copy.
+			if _, err := dec.ReadValue(); err != nil {
 				return nil, errors.Wrapf(err, "skip %s", sid)
 			}
 			continue
