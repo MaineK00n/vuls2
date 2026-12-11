@@ -14,16 +14,15 @@ import (
 
 // Cache keeps decoded advisories and vulnerabilities per ID and, within an ID,
 // per source, so a lookup narrowed to a few sources holds only those sources
-// instead of every source stored under the ID.
+// instead of every source stored under the ID. One mutex guards both maps.
 type Cache struct {
-	advisories      *sync.Map
-	vulnerabilities *sync.Map
+	mu              sync.RWMutex
+	advisories      map[advisoryContentTypes.AdvisoryID]*sources[map[dataTypes.RootID][]advisoryTypes.Advisory]
+	vulnerabilities map[vulnerabilityContentTypes.VulnerabilityID]*sources[map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability]
 }
 
 // sources is what is cached of one ID.
 type sources[V any] struct {
-	mu sync.RWMutex
-
 	// present holds the cached sources that the ID has.
 	present map[sourceTypes.SourceID]V
 	// absent holds the sources that were looked up and that the ID does not have.
@@ -35,8 +34,8 @@ type sources[V any] struct {
 
 func New() *Cache {
 	return &Cache{
-		advisories:      &sync.Map{},
-		vulnerabilities: &sync.Map{},
+		advisories:      make(map[advisoryContentTypes.AdvisoryID]*sources[map[dataTypes.RootID][]advisoryTypes.Advisory]),
+		vulnerabilities: make(map[vulnerabilityContentTypes.VulnerabilityID]*sources[map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability]),
 	}
 }
 
@@ -45,6 +44,8 @@ func (c *Cache) Close() {
 		return
 	}
 
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	c.advisories = nil
 	c.vulnerabilities = nil
 }
@@ -52,9 +53,11 @@ func (c *Cache) Close() {
 // LoadAdvisory returns the cached sources of id among sources, or every source
 // of id when sources is empty. ok is false unless all of them are cached.
 func (c *Cache) LoadAdvisory(id advisoryContentTypes.AdvisoryID, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, bool) {
-	if c == nil || c.advisories == nil {
+	if c == nil {
 		return nil, false
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return load[advisoryContentTypes.AdvisoryID, map[dataTypes.RootID][]advisoryTypes.Advisory](c.advisories, id, sources)
 }
 
@@ -62,7 +65,12 @@ func (c *Cache) LoadAdvisory(id advisoryContentTypes.AdvisoryID, sources []sourc
 // source when sources is empty). A requested source missing from m is cached
 // as absent.
 func (c *Cache) StoreAdvisory(id advisoryContentTypes.AdvisoryID, sources []sourceTypes.SourceID, m map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory) {
-	if c == nil || c.advisories == nil {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.advisories == nil {
 		return
 	}
 	store(c.advisories, id, sources, m)
@@ -70,34 +78,34 @@ func (c *Cache) StoreAdvisory(id advisoryContentTypes.AdvisoryID, sources []sour
 
 // LoadVulnerability is LoadAdvisory for vulnerabilities.
 func (c *Cache) LoadVulnerability(id vulnerabilityContentTypes.VulnerabilityID, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, bool) {
-	if c == nil || c.vulnerabilities == nil {
+	if c == nil {
 		return nil, false
 	}
+	c.mu.RLock()
+	defer c.mu.RUnlock()
 	return load[vulnerabilityContentTypes.VulnerabilityID, map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability](c.vulnerabilities, id, sources)
 }
 
 // StoreVulnerability is StoreAdvisory for vulnerabilities.
 func (c *Cache) StoreVulnerability(id vulnerabilityContentTypes.VulnerabilityID, sources []sourceTypes.SourceID, m map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability) {
-	if c == nil || c.vulnerabilities == nil {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.vulnerabilities == nil {
 		return
 	}
 	store(c.vulnerabilities, id, sources, m)
 }
 
 // load returns a new map, as the cached one of the ID may be written to by a
-// later store while the caller reads it.
-func load[K comparable, V any](sm *sync.Map, id K, want []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, bool) {
-	x, ok := sm.Load(id)
+// later store while the caller reads it. The caller holds c.mu for reading.
+func load[K comparable, V any](cm map[K]*sources[V], id K, want []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, bool) {
+	e, ok := cm[id]
 	if !ok {
 		return nil, false
 	}
-	e, ok := x.(*sources[V])
-	if !ok {
-		return nil, false
-	}
-
-	e.mu.RLock()
-	defer e.mu.RUnlock()
 
 	if len(want) == 0 {
 		if !e.all {
@@ -125,18 +133,12 @@ func load[K comparable, V any](sm *sync.Map, id K, want []sourceTypes.SourceID) 
 	return m, true
 }
 
-func store[K comparable, V any](sm *sync.Map, id K, want []sourceTypes.SourceID, m map[sourceTypes.SourceID]V) {
-	x, _ := sm.LoadOrStore(id, &sources[V]{})
-	e, ok := x.(*sources[V])
+// store is called with c.mu held for writing.
+func store[K comparable, V any](cm map[K]*sources[V], id K, want []sourceTypes.SourceID, m map[sourceTypes.SourceID]V) {
+	e, ok := cm[id]
 	if !ok {
-		return
-	}
-
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	if e.present == nil {
-		e.present = make(map[sourceTypes.SourceID]V, len(m))
+		e = &sources[V]{present: make(map[sourceTypes.SourceID]V, len(m))}
+		cm[id] = e
 	}
 
 	if len(want) == 0 {
