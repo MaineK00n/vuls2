@@ -36,8 +36,8 @@ type Storage interface {
 
 	Put(string) error
 	GetRoot(dataTypes.RootID) (dbTypes.VulnerabilityData, error)
-	GetAdvisory(advisoryContentTypes.AdvisoryID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error)
-	GetVulnerability(vulnerabilityContentTypes.VulnerabilityID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error)
+	GetAdvisory(advisoryContentTypes.AdvisoryID, ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error)
+	GetVulnerability(vulnerabilityContentTypes.VulnerabilityID, ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error)
 	GetEcosystems() ([]ecosystemTypes.Ecosystem, error)
 	GetIndex(ecosystemTypes.Ecosystem, string) ([]dataTypes.RootID, error)
 	GetDetection(ecosystemTypes.Ecosystem, dataTypes.RootID) (map[sourceTypes.SourceID][]conditionTypes.Condition, error)
@@ -125,7 +125,7 @@ func (s Session) GetVulnerabilityData(id dataTypes.RootID, filter dbTypes.Filter
 	r = filter.ApplyShallowly(r)
 
 	for _, a := range r.Advisories {
-		m, err := s.getAdvisory(a.ID)
+		m, err := s.getAdvisory(a.ID, filter.DataSources)
 		if err != nil {
 			return dbTypes.VulnerabilityData{}, errors.Wrap(err, "get advisory")
 		}
@@ -142,7 +142,7 @@ func (s Session) GetVulnerabilityData(id dataTypes.RootID, filter dbTypes.Filter
 	}
 
 	for _, v := range r.Vulnerabilities {
-		m, err := s.getVulnerability(v.ID)
+		m, err := s.getVulnerability(v.ID, filter.DataSources)
 		if err != nil {
 			return dbTypes.VulnerabilityData{}, errors.Wrap(err, "get vulnerability")
 		}
@@ -198,7 +198,7 @@ func (s Session) GetVulnerabilityData(id dataTypes.RootID, filter dbTypes.Filter
 func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.AdvisoryID, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error) {
 	root := dbTypes.VulnerabilityData{ID: string(id)}
 
-	am, err := s.getAdvisory(id)
+	am, err := s.getAdvisory(id, filter.DataSources)
 	if err != nil {
 		return dbTypes.VulnerabilityData{}, errors.Wrap(err, "get advisory")
 	}
@@ -219,8 +219,15 @@ func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.Adviso
 
 	for rootID := range func() iter.Seq[dataTypes.RootID] {
 		return func(yield func(dataTypes.RootID) bool) {
+			// Sources may name the same root; each root is visited once, as
+			// fetching it again adds nothing to what is merged below.
+			seen := make(map[dataTypes.RootID]struct{})
 			for _, m := range am {
 				for rootID := range m {
+					if _, ok := seen[rootID]; ok {
+						continue
+					}
+					seen[rootID] = struct{}{}
 					if !yield(rootID) {
 						return
 					}
@@ -272,7 +279,7 @@ func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.Adviso
 func (s Session) GetVulnerabilityDataByVulnerabilityID(id vulnerabilityContentTypes.VulnerabilityID, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error) {
 	root := dbTypes.VulnerabilityData{ID: string(id)}
 
-	vm, err := s.getVulnerability(id)
+	vm, err := s.getVulnerability(id, filter.DataSources)
 	if err != nil {
 		return dbTypes.VulnerabilityData{}, errors.Wrap(err, "get vulnerability")
 	}
@@ -293,8 +300,16 @@ func (s Session) GetVulnerabilityDataByVulnerabilityID(id vulnerabilityContentTy
 
 	for rootID := range func() iter.Seq[dataTypes.RootID] {
 		return func(yield func(dataTypes.RootID) bool) {
+			// Sources often name the same root (e.g. NVD and MITRE both file a
+			// CVE under the root of that CVE). Fetching a root again adds
+			// nothing to what is merged below, so each root is visited once.
+			seen := make(map[dataTypes.RootID]struct{})
 			for _, m := range vm {
 				for rootID := range m {
+					if _, ok := seen[rootID]; ok {
+						continue
+					}
+					seen[rootID] = struct{}{}
 					if !yield(rootID) {
 						return
 					}
@@ -483,27 +498,31 @@ func (s Session) GetVulnerabilityDataByKBID(kbIDs []string, datasources []source
 	}
 }
 
-func (s Session) getAdvisory(id advisoryContentTypes.AdvisoryID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
-	if m, ok := s.cache.LoadAdvisory(id); ok {
+// getAdvisory returns the given sources of the advisory id, or every source
+// when sources is empty. Only those sources are decoded and cached.
+func (s Session) getAdvisory(id advisoryContentTypes.AdvisoryID, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
+	if m, ok := s.cache.LoadAdvisory(id, sources); ok {
 		return m, nil
 	}
-	m, err := s.storage.GetAdvisory(id)
+	m, err := s.storage.GetAdvisory(id, sources...)
 	if err != nil {
 		return nil, errors.Wrap(err, "get advisory from db")
 	}
-	s.cache.StoreAdvisory(id, m)
+	s.cache.StoreAdvisory(id, sources, m)
 	return m, nil
 }
 
-func (s Session) getVulnerability(id vulnerabilityContentTypes.VulnerabilityID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
-	if m, ok := s.cache.LoadVulnerability(id); ok {
+// getVulnerability returns the given sources of the vulnerability id, or every
+// source when sources is empty. Only those sources are decoded and cached.
+func (s Session) getVulnerability(id vulnerabilityContentTypes.VulnerabilityID, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
+	if m, ok := s.cache.LoadVulnerability(id, sources); ok {
 		return m, nil
 	}
-	m, err := s.storage.GetVulnerability(id)
+	m, err := s.storage.GetVulnerability(id, sources...)
 	if err != nil {
 		return nil, errors.Wrap(err, "get vulnerability from db")
 	}
-	s.cache.StoreVulnerability(id, m)
+	s.cache.StoreVulnerability(id, sources, m)
 	return m, nil
 }
 
