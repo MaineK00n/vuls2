@@ -1039,6 +1039,58 @@ func TestSession_GetVulnerabilityDataByVulnerabilityID(t *testing.T) {
 	}
 }
 
+// countingStorage counts GetRoot calls per root.
+type countingStorage struct {
+	session.Storage
+	roots map[dataTypes.RootID]int
+}
+
+func (s *countingStorage) GetRoot(id dataTypes.RootID) (dbTypes.VulnerabilityData, error) {
+	s.roots[id]++
+	return s.Storage.GetRoot(id)
+}
+
+func TestSession_GetVulnerabilityDataByVulnerabilityID_RootOnce(t *testing.T) {
+	c := session.Config{
+		Type:      "boltdb",
+		Path:      filepath.Join(t.TempDir(), "vuls.db"),
+		Options:   session.StorageOptions{BoltDB: bbolt.DefaultOptions},
+		WithCache: true,
+	}
+	if err := test.PopulateDB(c, "testdata/fixtures/get-vulnerability-data"); err != nil {
+		t.Fatalf("populate db. error = %v", err)
+	}
+
+	s, err := c.New()
+	if err != nil {
+		t.Fatalf("new session. error = %v", err)
+	}
+	if err := s.Storage().Open(); err != nil {
+		t.Fatalf("open db connection. error = %v", err)
+	}
+	defer s.Storage().Close()
+	defer s.Cache().Close()
+
+	cs := &countingStorage{Storage: s.Storage(), roots: make(map[dataTypes.RootID]int)}
+	s.SetStorage(cs)
+
+	// CVE-2019-2510 is filed under the root CVE-2019-2510 by both
+	// redhat-vex-rhel and ubuntu-cve-tracker, and under two ALSA roots by
+	// alma-errata.
+	if _, err := s.GetVulnerabilityDataByVulnerabilityID("CVE-2019-2510", dbTypes.Filter{Contents: dbTypes.AllFilterContentTypes()}); err != nil {
+		t.Fatalf("Session.GetVulnerabilityDataByVulnerabilityID() unexpected error: %v", err)
+	}
+
+	want := map[dataTypes.RootID]int{
+		"CVE-2019-2510":  1,
+		"ALSA-2019:2511": 1,
+		"ALSA-2019:3708": 1,
+	}
+	if diff := gocmp.Diff(want, cs.roots); diff != "" {
+		t.Errorf("GetRoot calls mismatch (-want +got):\n%s", diff)
+	}
+}
+
 func TestSession_GetVulnerabilityDataByPackage(t *testing.T) {
 	type args struct {
 		ecosystem ecosystemTypes.Ecosystem

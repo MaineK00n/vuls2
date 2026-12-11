@@ -219,8 +219,15 @@ func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.Adviso
 
 	for rootID := range func() iter.Seq[dataTypes.RootID] {
 		return func(yield func(dataTypes.RootID) bool) {
+			// Sources may name the same root; each root is visited once, as
+			// fetching it again adds nothing to what is merged below.
+			seen := make(map[dataTypes.RootID]struct{})
 			for _, m := range am {
 				for rootID := range m {
+					if _, ok := seen[rootID]; ok {
+						continue
+					}
+					seen[rootID] = struct{}{}
 					if !yield(rootID) {
 						return
 					}
@@ -293,8 +300,16 @@ func (s Session) GetVulnerabilityDataByVulnerabilityID(id vulnerabilityContentTy
 
 	for rootID := range func() iter.Seq[dataTypes.RootID] {
 		return func(yield func(dataTypes.RootID) bool) {
+			// Sources often name the same root (e.g. NVD and MITRE both file a
+			// CVE under the root of that CVE). Fetching a root again adds
+			// nothing to what is merged below, so each root is visited once.
+			seen := make(map[dataTypes.RootID]struct{})
 			for _, m := range vm {
 				for rootID := range m {
+					if _, ok := seen[rootID]; ok {
+						continue
+					}
+					seen[rootID] = struct{}{}
 					if !yield(rootID) {
 						return
 					}
