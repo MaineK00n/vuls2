@@ -7,7 +7,7 @@ vuls2 builds the vulnerability DB (`vuls.db`) from the data that [vuls-data-upda
 
 ## Install
 
-The command is named `vuls`, like the one future-architect/vuls installs. If you installed future-architect/vuls with `go install`, the command below replaces it: put `GOBIN="$HOME/vuls2/bin"` (or another directory) in front of `go install` to keep both.
+The command is named `vuls`, like the one future-architect/vuls installs. If you installed future-architect/vuls with `go install`, the command below replaces it. To keep both, put `GOBIN="$HOME/vuls2/bin"` (or another directory) in front of `go install`, and run vuls2 as `$HOME/vuls2/bin/vuls`.
 
 ```console
 $ go install github.com/MaineK00n/vuls2/cmd/vuls@nightly
@@ -31,26 +31,31 @@ This downloads `ghcr.io/vulsio/vuls-nightly-db:nightly` to `vuls.db` in the `vul
 
 ## Detect
 
-vuls2 does not scan hosts itself: it detects vulnerabilities in the scan results of future-architect/vuls.
+vuls2 does not scan hosts itself: `vuls scan` translates the scan results of future-architect/vuls, and `vuls detect` detects vulnerabilities in them. This path covers OS packages and CPEs, with the limits below. For scan results it cannot take, use `report` of future-architect/vuls, which runs vuls2 as a library.
 
 1. Scan with future-architect/vuls. It writes each server's result to `results/<timestamp>/<server>.json`.
-2. Translate the results into vuls2 scan results. This first deletes `--results-dir` (default: `results` in the same `vuls` cache directory) and everything in it, so keep the results of future-architect/vuls outside it:
+2. Translate the results into vuls2 scan results, in a directory of their own:
 
    ```console
-   $ vuls scan /path/to/results
+   $ vuls scan /path/to/results --results-dir /path/to/vuls2-results
    ```
 
-   It then writes `<UUID>/<timestamp>/scan.json` there for each server.
+   `vuls scan` first deletes `--results-dir` and everything in it, so give it a directory that does not hold the future-architect/vuls results. It then writes `<UUID>/<timestamp>/scan.json` there for each server. Without `--results-dir`, it uses `results` in the `vuls` cache directory.
 
-3. Detect, with the same `--results-dir` if you changed it:
+3. Detect:
 
    ```console
-   $ vuls detect
+   $ vuls detect --results-dir /path/to/vuls2-results
    ```
 
    For every server in `--results-dir`, or only for the UUIDs given as arguments, this reads the latest `scan.json` and writes `detect.json` next to it.
 
-`vuls detect` stops with an error on two kinds of scan results: those of Windows hosts, whose family `windows` vuls2 does not take, and those of hosts with `cpeNames`, which future-architect/vuls stores as CPE 2.2 URIs (`cpe:/...`) while `vuls detect` takes only CPE 2.3 formatted strings. Report those with future-architect/vuls.
+Limits of this path:
+
+- `vuls scan` carries over the family, release, running kernel, OS packages and `cpeNames` of each server, and nothing else: application libraries, for example, get no findings.
+- It copies the family and release as future-architect/vuls wrote them, so `vuls detect` stops with an error on a family that vuls2 names differently, such as `windows`, `macos`, `raspbian` or `suse.linux.enterprise.server`.
+- future-architect/vuls stores `cpeNames` as CPE 2.2 URIs (`cpe:/...`), and `vuls detect` stops with an error on them: it takes CPE 2.3 formatted strings.
+- When `vuls detect` stops on one server, the servers after it get no `detect.json`.
 
 ## Search the DB
 
