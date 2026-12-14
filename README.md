@@ -40,7 +40,7 @@ vuls2 does not scan hosts itself: `vuls scan` translates the scan results of fut
    $ vuls scan /path/to/results --results-dir /path/to/vuls2-results
    ```
 
-   `vuls scan` first deletes `--results-dir` and everything in it, so give it a directory that does not hold the future-architect/vuls results. It then writes `<UUID>/<timestamp>/scan.json` there for each server. Without `--results-dir`, it uses `results` in the `vuls` cache directory.
+   `vuls scan` first deletes `--results-dir` and everything in it, so give it a directory that does not hold the future-architect/vuls results. It then writes `<UUID>/<timestamp>/scan.json` there for each server. Without `--results-dir`, it uses `results` in the `vuls` cache directory, or `./results` if there is no user cache directory (on Linux, when neither `HOME` nor `XDG_CACHE_HOME` is set). future-architect/vuls writes to `./results` by default, so keep `--results-dir` explicit.
 
 3. Detect:
 
@@ -53,7 +53,8 @@ vuls2 does not scan hosts itself: `vuls scan` translates the scan results of fut
 Limits of this path:
 
 - `vuls scan` carries over the family, release, running kernel, OS packages and `cpeNames` of each server, and nothing else: application libraries, for example, get no findings.
-- It copies the family and release as future-architect/vuls wrote them, so `vuls detect` stops with an error on a family that vuls2 names differently, such as `windows`, `macos`, `raspbian` or `suse.linux.enterprise.server`.
+- Give `vuls scan` only the results of successful scans. It reads every `*.json` under the directory, so report files such as `*_cyclonedx.json` stop `vuls detect`. It also ignores the `errors` that future-architect/vuls records for a failed scan, and `vuls detect` reads the latest scan of each server, so a failed scan can give a `detect.json` without findings.
+- `vuls scan` copies the family and release as future-architect/vuls wrote them. `vuls detect` stops with an error on a family that vuls2 names differently, such as `windows`, `macos`, `raspbian` or `suse.linux.enterprise.server`, and on one that the DB has no data for, such as `freebsd` in the nightly DB.
 - future-architect/vuls stores `cpeNames` as CPE 2.2 URIs (`cpe:/...`), and `vuls detect` stops with an error on them: it takes CPE 2.3 formatted strings.
 - When `vuls detect` stops on one server, the servers after it get no `detect.json`.
 
@@ -75,12 +76,12 @@ $ vuls db search datasources
 $ vuls db build db-nightly.lock.json --dbpath ./vuls.db
 ```
 
-`vuls db build --help` describes the lock format, and `vuls db lock` reads and changes a lock. The locks of the published DBs are in [vulsio/vuls-nightly-db](https://github.com/vulsio/vuls-nightly-db).
+`vuls db build --help` describes the lock format, and `vuls db lock` reads and changes a lock. A `dotgit` source needs `git` on `PATH`. The locks of the published DBs are in [vulsio/vuls-nightly-db](https://github.com/vulsio/vuls-nightly-db).
 
 ## Compare
 
 - `vuls diff db <baseline-db> <target-db>` compares the detection data of two DBs.
-- `vuls diff detection` runs `report` of two future-architect/vuls binaries, each with its own vuls2 DB, on a directory of future-architect/vuls scan results (`*.json` directly in it), and compares the results.
+- `vuls diff detection` runs `report` of two future-architect/vuls binaries, each with its own vuls2 DB, on a directory of future-architect/vuls scan results (`*.json` directly in it), and compares the CVEs that each vuls2 data source gives. It stops on a CVE that `report` attributes to no vuls2 data source, such as one found in application libraries.
 
 ## License
 
