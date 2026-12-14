@@ -38,7 +38,7 @@ This downloads `ghcr.io/vulsio/vuls-nightly-db:nightly` to `vuls.db` in the `vul
 
 ## Detect
 
-vuls2 does not scan hosts itself: `vuls scan` translates the scan results of future-architect/vuls, and `vuls detect` detects vulnerabilities in them. This path covers OS packages and CPEs, with the limits below. For scan results it cannot take, use `report` of future-architect/vuls, which runs vuls2 as a library.
+vuls2 does not scan hosts itself: `vuls scan` translates the scan results of future-architect/vuls, and `vuls detect` detects vulnerabilities in them. This path covers OS packages, with the limits below. For scan results it cannot take, use `report` of future-architect/vuls, which runs vuls2 as a library.
 
 1. Scan with future-architect/vuls. It writes each server's result to `results/<timestamp>/<server>.json`.
 2. Translate the results into vuls2 scan results. `vuls scan` first deletes `--results-dir` and everything in it, before it reads anything, so give it a new directory, or one you can empty, that does not hold the future-architect/vuls results:
@@ -61,8 +61,8 @@ Limits of this path:
 
 - `vuls scan` carries over the family, release, running kernel and OS packages of each scan result, and the `cpeNames` configured for its server (not those of a container), and nothing else: application libraries, for example, get no findings.
 - Give `vuls scan` only the results of successful scans. It reads every `*.json` under the directory, so report files such as `*_cyclonedx.json` stop `vuls detect`. It also ignores the `errors` that future-architect/vuls records for a failed scan, and `vuls detect` reads the latest scan of each server, so a failed scan can give a `detect.json` without findings.
-- `vuls scan` copies the family and release as future-architect/vuls wrote them. `vuls detect` stops with an error on a family that vuls2 names differently, such as `windows`, `macos`, `raspbian` or `suse.linux.enterprise.server`, and on one that the DB has no data for, such as `freebsd` in the nightly DB.
-- future-architect/vuls stores `cpeNames` as CPE 2.2 URIs (`cpe:/...`), and `vuls detect` stops with an error on them: it takes CPE 2.3 formatted strings.
+- `vuls scan` copies the family and release as future-architect/vuls wrote them. `vuls detect` stops with an error on a family or release that vuls2 names differently, such as `windows`, `macos`, `raspbian`, `suse.linux.enterprise.server` or openSUSE Tumbleweed (family `opensuse`, release `tumbleweed`), and on one that the DB has no data for, such as `freebsd` in the nightly DB.
+- future-architect/vuls stores `cpeNames` as CPE 2.2 URIs (`cpe:/...`), even those configured as CPE 2.3 strings, and `vuls detect` stops with an error on them, as it takes only CPE 2.3 formatted strings. A server with `cpeNames` gets no `detect.json`, not even for its OS packages.
 - When `vuls detect` stops on one server, the servers after it get no `detect.json`.
 
 ## Search the DB
@@ -83,7 +83,7 @@ $ vuls db search datasources
 $ vuls db build db-nightly.lock.json --dbpath ./vuls.db
 ```
 
-`vuls db build --help` describes the lock format, and `vuls db lock` reads and changes a lock. A `dotgit` source needs `git` on `PATH`. The locks of the published DBs are in [vulsio/vuls-nightly-db](https://github.com/vulsio/vuls-nightly-db).
+`vuls db build --help` describes the lock format, and `vuls db lock` reads and changes a lock. A `dotgit` source needs `git` on `PATH`, and the build runs `git` on the dotgits it pulls, so build only from a lock you trust, whose `dotgit` repositories come from publishers you trust. The locks of the published DBs are in [vulsio/vuls-nightly-db](https://github.com/vulsio/vuls-nightly-db).
 
 ## Compare
 
