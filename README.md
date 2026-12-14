@@ -24,7 +24,7 @@ $ vuls db fetch
 
 This downloads `ghcr.io/vulsio/vuls-nightly-db:nightly` to `vuls.db` in the `vuls` directory of your user cache directory (`~/.cache/vuls` on Linux). `--repository` and `--dbpath` change them. That DB is built from the `nightly` branches of the data, while future-architect/vuls uses the DB tagged with the schema version (`:0`), built from the `main` branches. [vulsio/vuls-nightly-db](https://github.com/vulsio/vuls-nightly-db) describes the DBs and how they are built.
 
-`vuls detect` refuses a DB of another schema version than the one the binary was built for, so fetch the DB again after you update vuls2.
+`vuls detect` stops with an error when the DB's schema version is not the one the binary expects, so fetch the DB again after you update vuls2.
 
 ## Detect
 
@@ -59,7 +59,7 @@ $ vuls db search datasources
 
 ## Build a DB
 
-`vuls db build` builds a DB from a lock file, which names every data source and the commit of its data:
+`vuls db build` builds a DB from a lock file, which lists every data source and where its data comes from:
 
 ```console
 $ vuls db build db-nightly.lock.json --dbpath ./vuls.db
