@@ -195,6 +195,20 @@ func (s Session) GetVulnerabilityData(id dataTypes.RootID, filter dbTypes.Filter
 	return root, nil
 }
 
+// rootIDs returns the roots that contents is filed under. Sources often name
+// the same root (e.g. NVD and MITRE both file a CVE under the root of that
+// CVE); each root is returned once, as fetching it again would add nothing to
+// what the callers merge.
+func rootIDs[V any](contents map[sourceTypes.SourceID]map[dataTypes.RootID]V) map[dataTypes.RootID]struct{} {
+	ids := make(map[dataTypes.RootID]struct{})
+	for _, roots := range contents {
+		for id := range roots {
+			ids[id] = struct{}{}
+		}
+	}
+	return ids
+}
+
 func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.AdvisoryID, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error) {
 	root := dbTypes.VulnerabilityData{ID: string(id)}
 
@@ -217,24 +231,7 @@ func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.Adviso
 		}
 	}
 
-	for rootID := range func() iter.Seq[dataTypes.RootID] {
-		return func(yield func(dataTypes.RootID) bool) {
-			// Sources may name the same root; each root is visited once, as
-			// fetching it again adds nothing to what is merged below.
-			seen := make(map[dataTypes.RootID]struct{})
-			for _, m := range am {
-				for rootID := range m {
-					if _, ok := seen[rootID]; ok {
-						continue
-					}
-					seen[rootID] = struct{}{}
-					if !yield(rootID) {
-						return
-					}
-				}
-			}
-		}
-	}() {
+	for rootID := range rootIDs(am) {
 		d, err := s.GetVulnerabilityData(rootID, dbTypes.Filter{
 			Contents:    slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeAdvisories }),
 			DataSources: filter.DataSources,
@@ -298,25 +295,7 @@ func (s Session) GetVulnerabilityDataByVulnerabilityID(id vulnerabilityContentTy
 		}
 	}
 
-	for rootID := range func() iter.Seq[dataTypes.RootID] {
-		return func(yield func(dataTypes.RootID) bool) {
-			// Sources often name the same root (e.g. NVD and MITRE both file a
-			// CVE under the root of that CVE). Fetching a root again adds
-			// nothing to what is merged below, so each root is visited once.
-			seen := make(map[dataTypes.RootID]struct{})
-			for _, m := range vm {
-				for rootID := range m {
-					if _, ok := seen[rootID]; ok {
-						continue
-					}
-					seen[rootID] = struct{}{}
-					if !yield(rootID) {
-						return
-					}
-				}
-			}
-		}
-	}() {
+	for rootID := range rootIDs(vm) {
 		d, err := s.GetVulnerabilityData(rootID, dbTypes.Filter{
 			Contents:    slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeVulnerabilities }),
 			DataSources: filter.DataSources,
