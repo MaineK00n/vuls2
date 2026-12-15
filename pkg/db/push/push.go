@@ -15,8 +15,6 @@ import (
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
-
-	utilORAS "github.com/MaineK00n/vuls-data-update/pkg/dotgit/registry/util/oras"
 )
 
 type options struct {
@@ -125,11 +123,8 @@ func Push(image, dbpath, token string, opts ...Option) error {
 		return errors.Errorf("unexpected repository format. expected: %q, actual: %q", []string{"<repository>", "<repository>:<tag>"}, image)
 	}
 
-	// The HTTP client that vuls db build pulls with too, from the dotgit
-	// commands of vuls-data-update: ghcr.io at times answers 503 for half
-	// a minute and more, and the retries of oras give up after about 7 s.
 	repo.Client = &auth.Client{
-		Client: utilORAS.NewHTTPClient(utilORAS.WithRetryWait(options.retryWait), utilORAS.WithRetry(options.retry)),
+		Client: newHTTPClient(options.retry, options.retryWait),
 		Cache:  auth.NewCache(),
 		Credential: auth.StaticCredential(repo.Reference.Host(), auth.Credential{
 			Username: "user", // Any string but empty
