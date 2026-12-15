@@ -742,7 +742,11 @@ func TestSession_GetVulnerabilityDataByAdvisoryID(t *testing.T) {
 				defer s.Cache().Close()
 			}
 
+			contents := slices.Clone(tt.args.filter.Contents)
 			got, err := s.GetVulnerabilityDataByAdvisoryID(tt.args.id, tt.args.filter)
+			if !slices.Equal(contents, tt.args.filter.Contents) {
+				t.Errorf("Session.GetVulnerabilityDataByAdvisoryID() changed filter.Contents from %v to %v", contents, tt.args.filter.Contents)
+			}
 			switch {
 			case tt.wantErr == nil && err != nil:
 				t.Errorf("Session.GetVulnerabilityDataByAdvisoryID() unexpected error: %v", err)
@@ -1003,7 +1007,11 @@ func TestSession_GetVulnerabilityDataByVulnerabilityID(t *testing.T) {
 				defer s.Cache().Close()
 			}
 
+			contents := slices.Clone(tt.args.filter.Contents)
 			got, err := s.GetVulnerabilityDataByVulnerabilityID(tt.args.id, tt.args.filter)
+			if !slices.Equal(contents, tt.args.filter.Contents) {
+				t.Errorf("Session.GetVulnerabilityDataByVulnerabilityID() changed filter.Contents from %v to %v", contents, tt.args.filter.Contents)
+			}
 			switch {
 			case tt.wantErr == nil && err != nil:
 				t.Errorf("Session.GetVulnerabilityDataByVulnerabilityID() unexpected error: %v", err)
@@ -1036,6 +1044,41 @@ func TestSession_GetVulnerabilityDataByVulnerabilityID(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestSession_GetVulnerabilityDataByVulnerabilityID_ReuseFilter(t *testing.T) {
+	c := session.Config{
+		Type:      "boltdb",
+		Path:      filepath.Join(t.TempDir(), "vuls.db"),
+		Options:   session.StorageOptions{BoltDB: bbolt.DefaultOptions},
+		WithCache: true,
+	}
+	if err := test.PopulateDB(c, "testdata/fixtures/get-vulnerability-data"); err != nil {
+		t.Fatalf("populate db. error = %v", err)
+	}
+
+	s, err := c.New()
+	if err != nil {
+		t.Fatalf("new session. error = %v", err)
+	}
+	if err := s.Storage().Open(); err != nil {
+		t.Fatalf("open db connection. error = %v", err)
+	}
+	defer s.Storage().Close()
+	defer s.Cache().Close()
+
+	// One filter for several lookups, as SearchVulnerability does: every
+	// lookup must return the vulnerability it was asked for.
+	filter := dbTypes.Filter{Contents: dbTypes.AllFilterContentTypes()}
+	for _, id := range []vulnerabilityContentTypes.VulnerabilityID{"CVE-2019-2510", "CVE-2019-2624"} {
+		got, err := s.GetVulnerabilityDataByVulnerabilityID(id, filter)
+		if err != nil {
+			t.Fatalf("Session.GetVulnerabilityDataByVulnerabilityID(%s) unexpected error: %v", id, err)
+		}
+		if len(got.Vulnerabilities) == 0 {
+			t.Errorf("Session.GetVulnerabilityDataByVulnerabilityID(%s) returned no vulnerabilities", id)
+		}
 	}
 }
 
