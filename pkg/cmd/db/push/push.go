@@ -2,6 +2,7 @@ package push
 
 import (
 	"os"
+	"time"
 
 	"github.com/MakeNowJust/heredoc"
 	"github.com/pkg/errors"
@@ -12,11 +13,15 @@ import (
 
 func NewCmd() *cobra.Command {
 	options := &struct {
-		force bool
-		token string
+		force     bool
+		token     string
+		retry     int
+		retryWait time.Duration
 	}{
-		force: false,
-		token: os.Getenv("GITHUB_TOKEN"),
+		force:     false,
+		token:     os.Getenv("GITHUB_TOKEN"),
+		retry:     4,
+		retryWait: 5 * time.Second,
 	}
 
 	cmd := &cobra.Command{
@@ -40,7 +45,7 @@ func NewCmd() *cobra.Command {
 		`),
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if err := db.Push(args[0], args[1], options.token, db.WithForce(options.force)); err != nil {
+			if err := db.Push(args[0], args[1], options.token, db.WithForce(options.force), db.WithRetry(options.retry), db.WithRetryWait(options.retryWait)); err != nil {
 				return errors.Wrap(err, "db push")
 			}
 			return nil
@@ -49,6 +54,8 @@ func NewCmd() *cobra.Command {
 
 	cmd.Flags().BoolVarP(&options.force, "force", "f", options.force, "overwrite existing tag")
 	cmd.Flags().StringVarP(&options.token, "token", "", options.token, "specify GitHub token")
+	cmd.Flags().IntVarP(&options.retry, "retry", "", options.retry, "number of retries of a request to the registry")
+	cmd.Flags().DurationVarP(&options.retryWait, "retry-wait", "", options.retryWait, "wait before the first retry, doubled for each one after")
 
 	return cmd
 }

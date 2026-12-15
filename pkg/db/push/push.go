@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/pkg/errors"
@@ -14,12 +15,15 @@ import (
 	"oras.land/oras-go/v2/errdef"
 	"oras.land/oras-go/v2/registry/remote"
 	"oras.land/oras-go/v2/registry/remote/auth"
-	"oras.land/oras-go/v2/registry/remote/retry"
+
+	utilORAS "github.com/MaineK00n/vuls-data-update/pkg/dotgit/registry/util/oras"
 )
 
 type options struct {
 	force        bool
 	digestWriter io.Writer
+	retry        int
+	retryWait    time.Duration
 }
 
 type Option interface {
@@ -52,6 +56,33 @@ func WithDigestWriter(w io.Writer) Option {
 	return digestWriterOption{w: w}
 }
 
+type retryOption int
+
+func (r retryOption) apply(opts *options) {
+	opts.retry = int(r)
+}
+
+// WithRetry sets the number of retries of a request to the registry, or its
+// token service, that failed before an answer or was answered with an error a
+// retry may change, 4 by default. 0, or less, retries nothing. The db is read
+// whole before it is sent, so the request that carries it is retried as well.
+func WithRetry(retry int) Option {
+	return retryOption(retry)
+}
+
+type retryWaitOption time.Duration
+
+func (w retryWaitOption) apply(opts *options) {
+	opts.retryWait = time.Duration(w)
+}
+
+// WithRetryWait sets the wait before the first retry, 5 seconds by default.
+// Each retry after waits twice as long as the one before. 0, or less, retries
+// at once.
+func WithRetryWait(wait time.Duration) Option {
+	return retryWaitOption(wait)
+}
+
 // Push uploads the vuls db to the given registry reference.
 //
 // The reference may be either `<repository>:<tag>` or bare `<repository>`.
@@ -66,6 +97,8 @@ func Push(image, dbpath, token string, opts ...Option) error {
 	options := &options{
 		force:        false,
 		digestWriter: os.Stdout,
+		retry:        4,
+		retryWait:    5 * time.Second,
 	}
 
 	for _, opt := range opts {
@@ -92,8 +125,11 @@ func Push(image, dbpath, token string, opts ...Option) error {
 		return errors.Errorf("unexpected repository format. expected: %q, actual: %q", []string{"<repository>", "<repository>:<tag>"}, image)
 	}
 
+	// The HTTP client that vuls db build pulls with too, from the dotgit
+	// commands of vuls-data-update: ghcr.io at times answers 503 for half
+	// a minute and more, and the retries of oras give up after about 7 s.
 	repo.Client = &auth.Client{
-		Client: retry.DefaultClient,
+		Client: utilORAS.NewHTTPClient(utilORAS.WithRetryWait(options.retryWait), utilORAS.WithRetry(options.retry)),
 		Cache:  auth.NewCache(),
 		Credential: auth.StaticCredential(repo.Reference.Host(), auth.Credential{
 			Username: "user", // Any string but empty

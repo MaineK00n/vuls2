@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -50,11 +52,12 @@ func TestPush(t *testing.T) {
 	}
 
 	tests := []struct {
-		name    string
-		args    args
-		want    ocispec.Manifest
-		wantTag string // tag expected to resolve after the call; "" = no tag expected
-		wantErr bool
+		name            string
+		args            args
+		unavailableOnce bool // the registry answers 503 to the first request of each method and path of the push
+		want            ocispec.Manifest
+		wantTag         string // tag expected to resolve after the call; "" = no tag expected
+		wantErr         bool
 	}{
 		{
 			name: "happy (tagged)",
@@ -174,13 +177,69 @@ func TestPush(t *testing.T) {
 			},
 			wantErr: true,
 		},
+		{
+			// Every kind of request of the push is retried, the PUT that
+			// carries the db included, whose body is sent again.
+			name: "registry answers 503 once to each request, retried",
+			args: args{
+				image:   "ghcr.io/vulsio/vuls-nightly-db:v1",
+				dbBytes: newBytes,
+				dbName:  "vuls.db.zst",
+				token:   "gho_xxx",
+				opts:    []push.Option{push.WithRetryWait(0)},
+			},
+			unavailableOnce: true,
+			want: ocispec.Manifest{
+				SchemaVersion: 2,
+				MediaType:     ocispec.MediaTypeImageManifest,
+				ArtifactType:  "application/vnd.vulsio.vuls.db+type",
+				Config:        ocispec.DescriptorEmptyJSON,
+				Layers: []ocispec.Descriptor{{
+					MediaType:   "application/vnd.vulsio.vuls.db.layer.v1+zstd",
+					Digest:      godigest.Digest(fmt.Sprintf("sha256:%x", sha256.Sum256(newBytes))),
+					Size:        int64(len(newBytes)),
+					Annotations: map[string]string{ocispec.AnnotationTitle: "vuls.db.zst"},
+				}},
+				Annotations: map[string]string{
+					"org.opencontainers.image.created": time.Now().UTC().Format(time.RFC3339),
+				},
+			},
+			wantTag: "v1",
+		},
+		{
+			name: "registry answers 503 once to each request, no retry",
+			args: args{
+				image:   "ghcr.io/vulsio/vuls-nightly-db:v1",
+				dbBytes: newBytes,
+				dbName:  "vuls.db.zst",
+				token:   "gho_xxx",
+				opts:    []push.Option{push.WithRetry(0)},
+			},
+			unavailableOnce: true,
+			wantErr:         true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			// The in-memory network routes every host, ghcr.io
 			// included, to the test server, so the fixtures keep
-			// their production image references.
-			ts := httptest.NewTestServer(t, containerregistry.New())
+			// their production image references. While unavailable
+			// is set, the server answers 503 to the first request of
+			// each method and path, and serves the ones after.
+			var (
+				unavailable atomic.Bool
+				requested   sync.Map
+			)
+			registryHandler := containerregistry.New()
+			ts := httptest.NewTestServer(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if unavailable.Load() {
+					if _, loaded := requested.LoadOrStore(fmt.Sprintf("%s %s", r.Method, r.URL.Path), true); !loaded {
+						http.Error(w, "unavailable", http.StatusServiceUnavailable)
+						return
+					}
+				}
+				registryHandler.ServeHTTP(w, r)
+			}))
 
 			originalTransport := http.DefaultTransport
 			http.DefaultTransport = ts.Client().Transport
@@ -212,7 +271,10 @@ func TestPush(t *testing.T) {
 			var digestOut bytes.Buffer
 			tt.args.opts = append(tt.args.opts, push.WithDigestWriter(&digestOut))
 
-			if err := push.Push(ref.Reference.String(), dbpath, tt.args.token, tt.args.opts...); (err != nil) != tt.wantErr {
+			unavailable.Store(tt.unavailableOnce)
+			err = push.Push(ref.Reference.String(), dbpath, tt.args.token, tt.args.opts...)
+			unavailable.Store(false)
+			if (err != nil) != tt.wantErr {
 				t.Errorf("Push() error = %v, wantErr %v", err, tt.wantErr)
 			}
 
