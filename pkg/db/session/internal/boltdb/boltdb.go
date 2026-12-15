@@ -1,17 +1,14 @@
 package boltdb
 
 import (
-	"bytes"
 	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/pkg/errors"
@@ -1002,13 +999,6 @@ func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.Vulnerability
 // When narrowed, the object is not checked for duplicate names, as the DB is
 // written by Marshal, which cannot produce them: the check costs about a
 // third of a skip. Of a duplicated wanted key, the last value is kept.
-type pooledDecoder struct {
-	buf bytes.Buffer
-	dec jsontext.Decoder
-}
-
-var decoderPool = sync.Pool{New: func() any { return new(pooledDecoder) }}
-
 func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, error) {
 	if len(sources) == 0 {
 		var m map[sourceTypes.SourceID]V
@@ -1018,63 +1008,60 @@ func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sou
 		return m, nil
 	}
 
-	// A bytes.Buffer is parsed in place; any other io.Reader is copied into
-	// the decoder's own buffer piece by piece. The decoder is reused, as it
-	// keeps the 4KiB string cache that json allocates on the first string it
-	// decodes; json.Unmarshal reuses its decoders the same way.
-	d := decoderPool.Get().(*pooledDecoder)
-	defer func() {
-		d.buf = bytes.Buffer{}
-		d.dec.Reset(&d.buf)
-		decoderPool.Put(d)
-	}()
-	d.buf = *bytes.NewBuffer(bs)
-	d.dec.Reset(&d.buf, jsontext.AllowDuplicateNames(true))
-	dec := &d.dec
+	// json.Unmarshal parses bs in place with a pooled decoder, which keeps the
+	// 4KiB string cache that json allocates on the first string it decodes,
+	// and rejects trailing data after the top-level value.
+	s := sourceSubset[V]{want: sources}
+	if err := json.Unmarshal(bs, &s, jsontext.AllowDuplicateNames(true)); err != nil {
+		return nil, errors.Wrap(err, "unmarshal")
+	}
+	return s.values, nil
+}
+
+// sourceSubset decodes the wanted sources of an object keyed by SourceID.
+type sourceSubset[V any] struct {
+	want   []sourceTypes.SourceID
+	values map[sourceTypes.SourceID]V
+}
+
+func (s *sourceSubset[V]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	tok, err := dec.ReadToken()
 	if err != nil {
-		return nil, errors.Wrap(err, "read token")
+		return errors.Wrap(err, "read token")
 	}
-	var m map[sourceTypes.SourceID]V
 	switch tok.Kind() {
 	case 'n':
+		return nil
 	case '{':
-		m = make(map[sourceTypes.SourceID]V, len(sources))
-		for dec.PeekKind() != '}' {
-			tok, err := dec.ReadToken()
-			if err != nil {
-				return nil, errors.Wrap(err, "read key")
-			}
-			sid := sourceTypes.SourceID(tok.String())
-			if !slices.Contains(sources, sid) {
-				// ReadValue consumes a whole value in one pass, where SkipValue
-				// reads it token by token; from a bytes.Buffer it does not copy.
-				if _, err := dec.ReadValue(); err != nil {
-					return nil, errors.Wrapf(err, "skip %s", sid)
-				}
-				continue
-			}
-			var v V
-			if err := json.UnmarshalDecode(dec, &v); err != nil {
-				return nil, errors.Wrapf(err, "unmarshal %s", sid)
-			}
-			m[sid] = v
-		}
-		if _, err := dec.ReadToken(); err != nil {
-			return nil, errors.Wrap(err, "read token")
-		}
 	default:
-		return nil, errors.Errorf("unexpected token. expected: %q, actual: %q", []jsontext.Kind{'{', 'n'}, tok.Kind())
+		return errors.Errorf("unexpected token. expected: %q, actual: %q", []jsontext.Kind{'{', 'n'}, tok.Kind())
 	}
 
-	// Nothing may follow the top-level value, null included.
-	switch _, err := dec.ReadToken(); {
-	case err == nil:
-		return nil, errors.New("unexpected data after the top-level value")
-	case !errors.Is(err, io.EOF):
-		return nil, errors.Wrap(err, "read token")
+	s.values = make(map[sourceTypes.SourceID]V, len(s.want))
+	for dec.PeekKind() != '}' {
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return errors.Wrap(err, "read key")
+		}
+		sid := sourceTypes.SourceID(tok.String())
+		if !slices.Contains(s.want, sid) {
+			// ReadValue consumes a whole value in one pass, where SkipValue
+			// reads it token by token.
+			if _, err := dec.ReadValue(); err != nil {
+				return errors.Wrapf(err, "skip %s", sid)
+			}
+			continue
+		}
+		var v V
+		if err := json.UnmarshalDecode(dec, &v); err != nil {
+			return errors.Wrapf(err, "unmarshal %s", sid)
+		}
+		s.values[sid] = v
 	}
-	return m, nil
+	if _, err := dec.ReadToken(); err != nil {
+		return errors.Wrap(err, "read token")
+	}
+	return nil
 }
 
 func (c *Connection) GetEcosystems() ([]ecosystemTypes.Ecosystem, error) {
