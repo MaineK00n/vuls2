@@ -28,7 +28,11 @@ import (
 // of 0, or less, retries nothing, and a wait of 0, or less, retries at once.
 //
 // Every request of Push can be sent again, as it has no body or one in memory:
-// the db is read whole before it is sent. Each retry is logged at Warn.
+// the db is read whole before it is sent, and oras keeps in memory the
+// manifest that repo.Tag sends, as the client is under an auth.Client. What
+// the client cannot retry is an answer whose body breaks off after it is given
+// back, which the caller reads, such as the manifest that repo.Tag fetches.
+// Each retry is logged at Warn.
 func newHTTPClient(retry int, wait time.Duration) *http.Client {
 	return &http.Client{
 		Transport: &transport{
