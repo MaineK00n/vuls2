@@ -5,8 +5,8 @@ github.com/MaineK00n/go-microsoft-version v0.0.0-20261029064356-a5b20527022c h1:
 github.com/MaineK00n/go-microsoft-version v0.0.0-20261029064356-a5b20527022c/go.mod h1:GNf+Vhnxk8/pW56jsxAeFCBP0VCgVQlLIJ812UnAj9c=
 github.com/MaineK00n/go-paloalto-version v0.0.0-20260324210858-f043171ba2bf h1:QDz92+GEPbIR4HTw2EGNgYqH+T9jxmO/OvFMfY715PE=
 github.com/MaineK00n/go-paloalto-version v0.0.0-20260324210858-f043171ba2bf/go.mod h1:ELOxzfAd4oAe4niMmoZlSiJwzf1DF+DjNdjsUcuqAR8=
-github.com/MaineK00n/vuls-data-update v0.0.0-20261214103723-5046e37208f3 h1:YCPK7xMY0jbHaUVR6HbphtlwMW2qgbx5WithAU1HzvE=
-github.com/MaineK00n/vuls-data-update v0.0.0-20261214103723-5046e37208f3/go.mod h1:0eeTG+4i0SKy7zACcjJVrqzTSoRookvJk1M+3GJQsOk=
+github.com/MaineK00n/vuls-data-update v0.0.0-20261215015143-4fdfaf2ca462 h1:KDUOGBOq5vzX+bi1qttXsZXkk7kBEz+BCZcCaaw4aE8=
+github.com/MaineK00n/vuls-data-update v0.0.0-20261215015143-4fdfaf2ca462/go.mod h1:0eeTG+4i0SKy7zACcjJVrqzTSoRookvJk1M+3GJQsOk=
 github.com/MakeNowJust/heredoc v1.0.0 h1:cXCdzVdstXyiTqTvfqk9SDHpKNjxuom+DOlyEeQ4pzQ=
 github.com/MakeNowJust/heredoc v1.0.0/go.mod h1:mG5amYoWBHf8vpLOuehzbGGw0EHxpZZ6lCpQ4fNJ8LE=
 github.com/Microsoft/go-winio v0.6.2 h1:F2VQgta7ecxGYO8k3ZZz3RS8fVIXVxONVUPlNERoyfY=
