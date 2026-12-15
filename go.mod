@@ -3,7 +3,7 @@ module github.com/MaineK00n/vuls2
 go 1.27.3
 
 require (
-	github.com/MaineK00n/vuls-data-update v0.0.0-20261214093907-edf2f94518d3
+	github.com/MaineK00n/vuls-data-update v0.0.0-20261214103723-5046e37208f3
 	github.com/MakeNowJust/heredoc v1.0.0
 	github.com/google/go-cmp v0.7.0
 	github.com/google/go-containerregistry v0.22.1
