@@ -58,7 +58,7 @@ func (c *Cache) LoadAdvisory(id advisoryContentTypes.AdvisoryID, sources []sourc
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return load[advisoryContentTypes.AdvisoryID, map[dataTypes.RootID][]advisoryTypes.Advisory](c.advisories, id, sources)
+	return load(c.advisories, id, sources)
 }
 
 // StoreAdvisory caches m, the result of looking id up for sources (every
@@ -83,7 +83,7 @@ func (c *Cache) LoadVulnerability(id vulnerabilityContentTypes.VulnerabilityID, 
 	}
 	c.mu.RLock()
 	defer c.mu.RUnlock()
-	return load[vulnerabilityContentTypes.VulnerabilityID, map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability](c.vulnerabilities, id, sources)
+	return load(c.vulnerabilities, id, sources)
 }
 
 // StoreVulnerability is StoreAdvisory for vulnerabilities.
