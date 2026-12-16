@@ -217,9 +217,6 @@ func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.Adviso
 		}
 	}
 
-	// Narrow a copy: filter.Contents shares its array with the caller's filter,
-	// which the caller may reuse for its next lookup.
-	contents := slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeAdvisories })
 	for rootID := range func() iter.Seq[dataTypes.RootID] {
 		return func(yield func(dataTypes.RootID) bool) {
 			for _, m := range am {
@@ -232,7 +229,7 @@ func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.Adviso
 		}
 	}() {
 		d, err := s.GetVulnerabilityData(rootID, dbTypes.Filter{
-			Contents:    contents,
+			Contents:    slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeAdvisories }),
 			DataSources: filter.DataSources,
 			Ecosystems:  filter.Ecosystems,
 			RootIDs:     filter.RootIDs,
@@ -294,9 +291,6 @@ func (s Session) GetVulnerabilityDataByVulnerabilityID(id vulnerabilityContentTy
 		}
 	}
 
-	// Narrow a copy: filter.Contents shares its array with the caller's filter,
-	// which the caller may reuse for its next lookup.
-	contents := slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeVulnerabilities })
 	for rootID := range func() iter.Seq[dataTypes.RootID] {
 		return func(yield func(dataTypes.RootID) bool) {
 			for _, m := range vm {
@@ -309,7 +303,7 @@ func (s Session) GetVulnerabilityDataByVulnerabilityID(id vulnerabilityContentTy
 		}
 	}() {
 		d, err := s.GetVulnerabilityData(rootID, dbTypes.Filter{
-			Contents:    contents,
+			Contents:    slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeVulnerabilities }),
 			DataSources: filter.DataSources,
 			Ecosystems:  filter.Ecosystems,
 			RootIDs:     filter.RootIDs,

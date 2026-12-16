@@ -1047,38 +1047,79 @@ func TestSession_GetVulnerabilityDataByVulnerabilityID(t *testing.T) {
 	}
 }
 
-func TestSession_GetVulnerabilityDataByVulnerabilityID_ReuseFilter(t *testing.T) {
-	c := session.Config{
-		Type:      "boltdb",
-		Path:      filepath.Join(t.TempDir(), "vuls.db"),
-		Options:   session.StorageOptions{BoltDB: bbolt.DefaultOptions},
-		WithCache: true,
+// A caller may reuse one filter for several lookups, as SearchAdisory and
+// SearchVulnerability do: a lookup made with a filter already used must give
+// the same result as the first.
+func TestSession_ReuseFilter(t *testing.T) {
+	tests := []struct {
+		name   string
+		lookup func(s *session.Session, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error)
+		want   string
+	}{
+		{
+			name: "by advisory id",
+			lookup: func(s *session.Session, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error) {
+				return s.GetVulnerabilityDataByAdvisoryID("RHSA-2019:2511", filter)
+			},
+			want: "testdata/golden/get-vulnerability-data/search-advisory/RHSA-2019%3A2511/happy.json",
+		},
+		{
+			name: "by vulnerability id",
+			lookup: func(s *session.Session, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error) {
+				return s.GetVulnerabilityDataByVulnerabilityID("CVE-2019-2510", filter)
+			},
+			want: "testdata/golden/get-vulnerability-data/search-vulnerability/CVE-2019-2510/happy.json",
+		},
 	}
-	if err := test.PopulateDB(c, "testdata/fixtures/get-vulnerability-data"); err != nil {
-		t.Fatalf("populate db. error = %v", err)
-	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := session.Config{
+				Type:      "boltdb",
+				Path:      filepath.Join(t.TempDir(), "vuls.db"),
+				Options:   session.StorageOptions{BoltDB: bbolt.DefaultOptions},
+				WithCache: true,
+			}
+			if err := test.PopulateDB(c, "testdata/fixtures/get-vulnerability-data"); err != nil {
+				t.Fatalf("populate db. error = %v", err)
+			}
 
-	s, err := c.New()
-	if err != nil {
-		t.Fatalf("new session. error = %v", err)
-	}
-	if err := s.Storage().Open(); err != nil {
-		t.Fatalf("open db connection. error = %v", err)
-	}
-	defer s.Storage().Close()
-	defer s.Cache().Close()
+			s, err := c.New()
+			if err != nil {
+				t.Fatalf("new session. error = %v", err)
+			}
+			if err := s.Storage().Open(); err != nil {
+				t.Fatalf("open db connection. error = %v", err)
+			}
+			defer s.Storage().Close()
+			defer s.Cache().Close()
 
-	// One filter for several lookups, as SearchVulnerability does: every
-	// lookup must return the vulnerability it was asked for.
-	filter := dbTypes.Filter{Contents: dbTypes.AllFilterContentTypes()}
-	for _, id := range []vulnerabilityContentTypes.VulnerabilityID{"CVE-2019-2510", "CVE-2019-2624"} {
-		got, err := s.GetVulnerabilityDataByVulnerabilityID(id, filter)
-		if err != nil {
-			t.Fatalf("Session.GetVulnerabilityDataByVulnerabilityID(%s) unexpected error: %v", id, err)
-		}
-		if len(got.Vulnerabilities) == 0 {
-			t.Errorf("Session.GetVulnerabilityDataByVulnerabilityID(%s) returned no vulnerabilities", id)
-		}
+			f, err := os.Open(tt.want)
+			if err != nil {
+				t.Fatalf("open %s. err: %v", tt.want, err)
+			}
+			defer f.Close()
+
+			var want dbTypes.VulnerabilityData
+			if err := json.UnmarshalRead(f, &want); err != nil {
+				t.Fatalf("unmarshal %s. err: %v", tt.want, err)
+			}
+
+			filter := dbTypes.Filter{Contents: dbTypes.AllFilterContentTypes()}
+			for i := range 2 {
+				got, err := tt.lookup(s, filter)
+				if err != nil {
+					t.Fatalf("lookup %d: unexpected error: %v", i+1, err)
+				}
+				if diff := gocmp.Diff(want, got,
+					gocmpopts.SortSlices(func(x, y dbTypes.VulnerabilityDataAdvisory) bool { return x.ID < y.ID }),
+					gocmpopts.SortSlices(func(x, y dbTypes.VulnerabilityDataVulnerability) bool { return x.ID < y.ID }),
+					gocmpopts.SortSlices(func(x, y dbTypes.VulnerabilityDataDetection) bool { return x.Ecosystem < y.Ecosystem }),
+					gocmpopts.SortSlices(func(x, y datasourceTypes.DataSource) bool { return x.ID < y.ID }),
+				); diff != "" {
+					t.Errorf("lookup %d: data mismatch (-want +got):\n%s", i+1, diff)
+				}
+			}
+		})
 	}
 }
 
