@@ -229,7 +229,7 @@ func (s Session) GetVulnerabilityDataByAdvisoryID(id advisoryContentTypes.Adviso
 		}
 	}() {
 		d, err := s.GetVulnerabilityData(rootID, dbTypes.Filter{
-			Contents:    slices.DeleteFunc(filter.Contents, func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeAdvisories }),
+			Contents:    slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeAdvisories }),
 			DataSources: filter.DataSources,
 			Ecosystems:  filter.Ecosystems,
 			RootIDs:     filter.RootIDs,
@@ -303,7 +303,7 @@ func (s Session) GetVulnerabilityDataByVulnerabilityID(id vulnerabilityContentTy
 		}
 	}() {
 		d, err := s.GetVulnerabilityData(rootID, dbTypes.Filter{
-			Contents:    slices.DeleteFunc(filter.Contents, func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeVulnerabilities }),
+			Contents:    slices.DeleteFunc(slices.Clone(filter.Contents), func(e dbTypes.FilterContentType) bool { return e == dbTypes.FilterContentTypeVulnerabilities }),
 			DataSources: filter.DataSources,
 			Ecosystems:  filter.Ecosystems,
 			RootIDs:     filter.RootIDs,

@@ -742,7 +742,11 @@ func TestSession_GetVulnerabilityDataByAdvisoryID(t *testing.T) {
 				defer s.Cache().Close()
 			}
 
+			contents := slices.Clone(tt.args.filter.Contents)
 			got, err := s.GetVulnerabilityDataByAdvisoryID(tt.args.id, tt.args.filter)
+			if !slices.Equal(contents, tt.args.filter.Contents) {
+				t.Errorf("Session.GetVulnerabilityDataByAdvisoryID() changed filter.Contents from %v to %v", contents, tt.args.filter.Contents)
+			}
 			switch {
 			case tt.wantErr == nil && err != nil:
 				t.Errorf("Session.GetVulnerabilityDataByAdvisoryID() unexpected error: %v", err)
@@ -1003,7 +1007,11 @@ func TestSession_GetVulnerabilityDataByVulnerabilityID(t *testing.T) {
 				defer s.Cache().Close()
 			}
 
+			contents := slices.Clone(tt.args.filter.Contents)
 			got, err := s.GetVulnerabilityDataByVulnerabilityID(tt.args.id, tt.args.filter)
+			if !slices.Equal(contents, tt.args.filter.Contents) {
+				t.Errorf("Session.GetVulnerabilityDataByVulnerabilityID() changed filter.Contents from %v to %v", contents, tt.args.filter.Contents)
+			}
 			switch {
 			case tt.wantErr == nil && err != nil:
 				t.Errorf("Session.GetVulnerabilityDataByVulnerabilityID() unexpected error: %v", err)
@@ -1033,6 +1041,82 @@ func TestSession_GetVulnerabilityDataByVulnerabilityID(t *testing.T) {
 					gocmpopts.SortSlices(func(x, y datasourceTypes.DataSource) bool { return x.ID < y.ID }),
 				); diff != "" {
 					t.Errorf("Session.GetVulnerabilityDataByVulnerabilityID() data mismatch (-want +got):\n%s", diff)
+				}
+			}
+		})
+	}
+}
+
+// A caller may reuse one filter for several lookups, as SearchAdisory and
+// SearchVulnerability do: a lookup made with a filter already used must give
+// the same result as the first.
+func TestSession_ReuseFilter(t *testing.T) {
+	tests := []struct {
+		name   string
+		lookup func(s *session.Session, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error)
+		want   string
+	}{
+		{
+			name: "by advisory id",
+			lookup: func(s *session.Session, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error) {
+				return s.GetVulnerabilityDataByAdvisoryID("RHSA-2019:2511", filter)
+			},
+			want: "testdata/golden/get-vulnerability-data/search-advisory/RHSA-2019%3A2511/happy.json",
+		},
+		{
+			name: "by vulnerability id",
+			lookup: func(s *session.Session, filter dbTypes.Filter) (dbTypes.VulnerabilityData, error) {
+				return s.GetVulnerabilityDataByVulnerabilityID("CVE-2019-2510", filter)
+			},
+			want: "testdata/golden/get-vulnerability-data/search-vulnerability/CVE-2019-2510/happy.json",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			c := session.Config{
+				Type:      "boltdb",
+				Path:      filepath.Join(t.TempDir(), "vuls.db"),
+				Options:   session.StorageOptions{BoltDB: bbolt.DefaultOptions},
+				WithCache: true,
+			}
+			if err := test.PopulateDB(c, "testdata/fixtures/get-vulnerability-data"); err != nil {
+				t.Fatalf("populate db. error = %v", err)
+			}
+
+			s, err := c.New()
+			if err != nil {
+				t.Fatalf("new session. error = %v", err)
+			}
+			if err := s.Storage().Open(); err != nil {
+				t.Fatalf("open db connection. error = %v", err)
+			}
+			defer s.Storage().Close()
+			defer s.Cache().Close()
+
+			f, err := os.Open(tt.want)
+			if err != nil {
+				t.Fatalf("open %s. err: %v", tt.want, err)
+			}
+			defer f.Close()
+
+			var want dbTypes.VulnerabilityData
+			if err := json.UnmarshalRead(f, &want); err != nil {
+				t.Fatalf("unmarshal %s. err: %v", tt.want, err)
+			}
+
+			filter := dbTypes.Filter{Contents: dbTypes.AllFilterContentTypes()}
+			for i := range 2 {
+				got, err := tt.lookup(s, filter)
+				if err != nil {
+					t.Fatalf("lookup %d: unexpected error: %v", i+1, err)
+				}
+				if diff := gocmp.Diff(want, got,
+					gocmpopts.SortSlices(func(x, y dbTypes.VulnerabilityDataAdvisory) bool { return x.ID < y.ID }),
+					gocmpopts.SortSlices(func(x, y dbTypes.VulnerabilityDataVulnerability) bool { return x.ID < y.ID }),
+					gocmpopts.SortSlices(func(x, y dbTypes.VulnerabilityDataDetection) bool { return x.Ecosystem < y.Ecosystem }),
+					gocmpopts.SortSlices(func(x, y datasourceTypes.DataSource) bool { return x.ID < y.ID }),
+				); diff != "" {
+					t.Errorf("lookup %d: data mismatch (-want +got):\n%s", i+1, diff)
 				}
 			}
 		})
