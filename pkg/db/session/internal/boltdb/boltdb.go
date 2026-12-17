@@ -1,6 +1,7 @@
 package boltdb
 
 import (
+	"encoding/json/jsontext"
 	"encoding/json/v2"
 	"fmt"
 	"io/fs"
@@ -927,7 +928,8 @@ func (c *Connection) GetRoot(id dataTypes.RootID) (dbTypes.VulnerabilityData, er
 	return d, nil
 }
 
-func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
+// GetAdvisory decodes only the given sources of id, or every source when none is given.
+func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID, sources ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory, error) {
 	var m map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory
 	if err := c.conn.View(func(tx *bolt.Tx) error {
 		vb := tx.Bucket([]byte("vulnerability"))
@@ -945,7 +947,9 @@ func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID) (map[source
 			return errors.Wrapf(dbTypes.ErrNotFoundAdvisory, "%q not found", fmt.Sprintf("vulnerability -> advisory -> %s", id))
 		}
 
-		if err := util.Unmarshal(bs, &m); err != nil {
+		var err error
+		m, err = unmarshalSources[map[dataTypes.RootID][]advisoryTypes.Advisory](bs, sources)
+		if err != nil {
 			return errors.Wrapf(err, "unmarshal %q", fmt.Sprintf("vulnerability -> advisory -> %s", id))
 		}
 
@@ -956,7 +960,8 @@ func (c *Connection) GetAdvisory(id advisoryContentTypes.AdvisoryID) (map[source
 	return m, nil
 }
 
-func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.VulnerabilityID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
+// GetVulnerability decodes only the given sources of id, or every source when none is given.
+func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.VulnerabilityID, sources ...sourceTypes.SourceID) (map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability, error) {
 	var m map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability
 	if err := c.conn.View(func(tx *bolt.Tx) error {
 		vb := tx.Bucket([]byte("vulnerability"))
@@ -974,7 +979,9 @@ func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.Vulnerability
 			return errors.Wrapf(dbTypes.ErrNotFoundVulnerability, "%q not found", fmt.Sprintf("vulnerability -> vulnerability -> %s", id))
 		}
 
-		if err := util.Unmarshal(bs, &m); err != nil {
+		var err error
+		m, err = unmarshalSources[map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability](bs, sources)
+		if err != nil {
 			return errors.Wrapf(err, "unmarshal %q", fmt.Sprintf("vulnerability -> vulnerability -> %s", id))
 		}
 
@@ -983,6 +990,78 @@ func (c *Connection) GetVulnerability(id vulnerabilityContentTypes.Vulnerability
 		return nil, errors.WithStack(err)
 	}
 	return m, nil
+}
+
+// unmarshalSources decodes the top-level keys in sources of a JSON object
+// keyed by SourceID, or every key when sources is empty. The values of the
+// other keys are skipped without being decoded.
+//
+// When narrowed, the object is not checked for duplicate names, as the DB is
+// written by Marshal, which cannot produce them: the check costs about a
+// third of a skip. Of a duplicated wanted key, the last value is kept.
+func unmarshalSources[V any](bs []byte, sources []sourceTypes.SourceID) (map[sourceTypes.SourceID]V, error) {
+	if len(sources) == 0 {
+		var m map[sourceTypes.SourceID]V
+		if err := util.Unmarshal(bs, &m); err != nil {
+			return nil, errors.Wrap(err, "unmarshal")
+		}
+		return m, nil
+	}
+
+	// json.Unmarshal parses bs in place with a pooled decoder, which keeps the
+	// 4KiB string cache that json allocates on the first string it decodes,
+	// and rejects trailing data after the top-level value.
+	s := sourceSubset[V]{want: sources}
+	if err := json.Unmarshal(bs, &s, jsontext.AllowDuplicateNames(true)); err != nil {
+		return nil, errors.Wrap(err, "unmarshal")
+	}
+	return s.values, nil
+}
+
+// sourceSubset decodes the wanted sources of an object keyed by SourceID.
+type sourceSubset[V any] struct {
+	want   []sourceTypes.SourceID
+	values map[sourceTypes.SourceID]V
+}
+
+func (s *sourceSubset[V]) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	tok, err := dec.ReadToken()
+	if err != nil {
+		return errors.Wrap(err, "read token")
+	}
+	switch tok.Kind() {
+	case 'n':
+		return nil
+	case '{':
+	default:
+		return errors.Errorf("unexpected token. expected: %q, actual: %q", []jsontext.Kind{'{', 'n'}, tok.Kind())
+	}
+
+	s.values = make(map[sourceTypes.SourceID]V, len(s.want))
+	for dec.PeekKind() != '}' {
+		tok, err := dec.ReadToken()
+		if err != nil {
+			return errors.Wrap(err, "read key")
+		}
+		sid := sourceTypes.SourceID(tok.String())
+		if !slices.Contains(s.want, sid) {
+			// ReadValue consumes a whole value in one pass, where SkipValue
+			// reads it token by token.
+			if _, err := dec.ReadValue(); err != nil {
+				return errors.Wrapf(err, "skip %s", sid)
+			}
+			continue
+		}
+		var v V
+		if err := json.UnmarshalDecode(dec, &v); err != nil {
+			return errors.Wrapf(err, "unmarshal %s", sid)
+		}
+		s.values[sid] = v
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return errors.Wrap(err, "read token")
+	}
+	return nil
 }
 
 func (c *Connection) GetEcosystems() ([]ecosystemTypes.Ecosystem, error) {

@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -733,7 +734,8 @@ func TestConnection_GetAdvisory(t *testing.T) {
 		Config *boltdb.Config
 	}
 	type args struct {
-		id advisoryContentTypes.AdvisoryID
+		id      advisoryContentTypes.AdvisoryID
+		sources []sourceTypes.SourceID
 	}
 	tests := []struct {
 		name    string
@@ -784,6 +786,49 @@ func TestConnection_GetAdvisory(t *testing.T) {
 				},
 			},
 		},
+		{
+			name: "happy, narrowed to a source",
+			fields: fields{
+				Config: &boltdb.Config{
+					Path: filepath.Join(t.TempDir(), "vuls.db"),
+				},
+			},
+			fixture: "testdata/fixtures/alma-small",
+			args: args{
+				id:      "ALSA-2019:3708",
+				sources: []sourceTypes.SourceID{"alma-errata", "nvd-api-cve"},
+			},
+			want: map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory{
+				"alma-errata": {
+					"ALSA-2019:3708": {
+						{
+							Content: advisoryContentTypes.Content{
+								ID: "ALSA-2019:3708",
+							},
+							Segments: []segmentTypes.Segment{
+								{
+									Ecosystem: ecosystemTypes.Ecosystem("alma:8"),
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name: "happy, source not stored",
+			fields: fields{
+				Config: &boltdb.Config{
+					Path: filepath.Join(t.TempDir(), "vuls.db"),
+				},
+			},
+			fixture: "testdata/fixtures/alma-small",
+			args: args{
+				id:      "ALSA-2019:3708",
+				sources: []sourceTypes.SourceID{"nvd-api-cve"},
+			},
+			want: map[sourceTypes.SourceID]map[dataTypes.RootID][]advisoryTypes.Advisory{},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -805,7 +850,7 @@ func TestConnection_GetAdvisory(t *testing.T) {
 			}
 			defer c.Close()
 
-			got, err := c.GetAdvisory(tt.args.id)
+			got, err := c.GetAdvisory(tt.args.id, tt.args.sources...)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Connection.GetAdvisory() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -822,7 +867,8 @@ func TestConnection_GetVulnerability(t *testing.T) {
 		Config *boltdb.Config
 	}
 	type args struct {
-		id vulnerabilityContentTypes.VulnerabilityID
+		id      vulnerabilityContentTypes.VulnerabilityID
+		sources []sourceTypes.SourceID
 	}
 	tests := []struct {
 		name    string
@@ -873,6 +919,49 @@ func TestConnection_GetVulnerability(t *testing.T) {
 				},
 			},
 		},
+		{
+			name:    "happy, narrowed to a source",
+			fixture: "testdata/fixtures/alma-small",
+			fields: fields{
+				Config: &boltdb.Config{
+					Path: filepath.Join(t.TempDir(), "vuls.db"),
+				},
+			},
+			args: args{
+				id:      "CVE-2019-2510",
+				sources: []sourceTypes.SourceID{"alma-errata", "nvd-api-cve"},
+			},
+			want: map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability{
+				"alma-errata": {
+					"ALSA-2019:3708": {
+						{
+							Content: vulnerabilityContentTypes.Content{
+								ID: "CVE-2019-2510",
+							},
+							Segments: []segmentTypes.Segment{
+								{
+									Ecosystem: ecosystemTypes.Ecosystem("alma:8"),
+								},
+							},
+						},
+					},
+				},
+			},
+		},
+		{
+			name:    "happy, source not stored",
+			fixture: "testdata/fixtures/alma-small",
+			fields: fields{
+				Config: &boltdb.Config{
+					Path: filepath.Join(t.TempDir(), "vuls.db"),
+				},
+			},
+			args: args{
+				id:      "CVE-2019-2510",
+				sources: []sourceTypes.SourceID{"nvd-api-cve"},
+			},
+			want: map[sourceTypes.SourceID]map[dataTypes.RootID][]vulnerabilityTypes.Vulnerability{},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -894,7 +983,7 @@ func TestConnection_GetVulnerability(t *testing.T) {
 			}
 			defer c.Close()
 
-			got, err := c.GetVulnerability(tt.args.id)
+			got, err := c.GetVulnerability(tt.args.id, tt.args.sources...)
 			if (err != nil) != tt.wantErr {
 				t.Errorf("Connection.GetVulnerability() error = %v, wantErr %v", err, tt.wantErr)
 				return
@@ -1673,4 +1762,139 @@ func compare(want, got map[string][]byte) error {
 	}
 
 	return errors.Join(es...)
+}
+
+func TestUnmarshalSources(t *testing.T) {
+	type args struct {
+		bs      string
+		sources []sourceTypes.SourceID
+	}
+	tests := []struct {
+		name    string
+		args    args
+		want    map[sourceTypes.SourceID]map[string]string
+		wantErr bool
+	}{
+		{
+			name: "all sources",
+			args: args{
+				bs: `{"a":{"x":"1"},"b":{"y":"2"},"c":{"z":"3"}}`,
+			},
+			want: map[sourceTypes.SourceID]map[string]string{"a": {"x": "1"}, "b": {"y": "2"}, "c": {"z": "3"}},
+		},
+		{
+			name: "narrowed, nested keys named like a wanted source are not matched",
+			args: args{
+				bs:      `{"a":{"b":"nested"},"b":{"y":"2"},"c":{"a":"nested"}}`,
+				sources: []sourceTypes.SourceID{"b"},
+			},
+			want: map[sourceTypes.SourceID]map[string]string{"b": {"y": "2"}},
+		},
+		{
+			name: "narrowed, wanted source not stored",
+			args: args{
+				bs:      `{"a":{"x":"1"}}`,
+				sources: []sourceTypes.SourceID{"b"},
+			},
+			want: map[sourceTypes.SourceID]map[string]string{},
+		},
+		{
+			name: "narrowed, null",
+			args: args{
+				bs:      `null`,
+				sources: []sourceTypes.SourceID{"a"},
+			},
+			want: nil,
+		},
+		{
+			name: "narrowed, null with trailing data",
+			args: args{
+				bs:      `null {}`,
+				sources: []sourceTypes.SourceID{"a"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "narrowed, not an object",
+			args: args{
+				bs:      `["a"]`,
+				sources: []sourceTypes.SourceID{"a"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "narrowed, broken skipped value",
+			args: args{
+				bs:      `{"a":{"x":},"b":{"y":"2"}}`,
+				sources: []sourceTypes.SourceID{"b"},
+			},
+			wantErr: true,
+		},
+		{
+			name: "narrowed, duplicate names are not checked and the last wanted value is kept",
+			args: args{
+				bs:      `{"a":{"x":"1","x":"2"},"b":{"y":"1"},"b":{"y":"2"}}`,
+				sources: []sourceTypes.SourceID{"b"},
+			},
+			want: map[sourceTypes.SourceID]map[string]string{"b": {"y": "2"}},
+		},
+		{
+			name: "narrowed, trailing data",
+			args: args{
+				bs:      `{"a":{"x":"1"}} {}`,
+				sources: []sourceTypes.SourceID{"a"},
+			},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := boltdb.UnmarshalSources[map[string]string]([]byte(tt.args.bs), tt.args.sources)
+			if (err != nil) != tt.wantErr {
+				t.Errorf("unmarshalSources() error = %v, wantErr %v", err, tt.wantErr)
+				return
+			}
+			if diff := cmp.Diff(tt.want, got); diff != "" {
+				t.Errorf("unmarshalSources(). (-expected +got):\n%s", diff)
+			}
+		})
+	}
+}
+
+// The decoders behind unmarshalSources are reused, so a decode must not see
+// what an earlier one, failed or not, left behind, even when run concurrently.
+func TestUnmarshalSources_Reuse(t *testing.T) {
+	inputs := []struct {
+		bs      string
+		want    map[sourceTypes.SourceID]map[string]string
+		wantErr bool
+	}{
+		{bs: `{"a":{"x":"1"},"b":{"y":`, wantErr: true},
+		{bs: `{"a":{"x":"1"},"b":{"y":"2"}}`, want: map[sourceTypes.SourceID]map[string]string{"b": {"y": "2"}}},
+		{bs: `{"b":{"y":"3"}} {}`, wantErr: true},
+		{bs: `{"c":{"z":"4"}}`, want: map[sourceTypes.SourceID]map[string]string{}},
+		{bs: `{"b":{"y":"5","w":"6"}}`, want: map[sourceTypes.SourceID]map[string]string{"b": {"y": "5", "w": "6"}}},
+	}
+
+	var wg sync.WaitGroup
+	for g := range 8 {
+		wg.Go(func() {
+			for i := range 100 {
+				in := inputs[(g+i)%len(inputs)]
+				got, err := boltdb.UnmarshalSources[map[string]string]([]byte(in.bs), []sourceTypes.SourceID{"b"})
+				if (err != nil) != in.wantErr {
+					t.Errorf("unmarshalSources(%s) error = %v, wantErr %v", in.bs, err, in.wantErr)
+					return
+				}
+				if in.wantErr {
+					continue
+				}
+				if diff := cmp.Diff(in.want, got); diff != "" {
+					t.Errorf("unmarshalSources(%s). (-expected +got):\n%s", in.bs, diff)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }
